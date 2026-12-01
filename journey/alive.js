@@ -28,6 +28,7 @@ window.HNM_ALIVE = (function () {
   // '': no bar (ready, a designer prepares it, resubmit, waitlist, duplicate): nothing from this file
   function mode(doc) {
     doc = doc || {};
+    if (String(doc.state || '') === 'designer') return 'waiting';   // the team holds it and may resume it: facts only, a slow check
     if (String(doc.state || '') === 'checking' && !doc.progress) return 'waiting';   // a designer prepares it: facts only, no bar, nothing moves
     if (['received', 'preparing', 'checking'].indexOf(String(doc.state || '')) < 0 || !doc.progress) return '';
     var th = doc.theme, ahead = doc.queue && parseInt(doc.queue.ahead, 10);

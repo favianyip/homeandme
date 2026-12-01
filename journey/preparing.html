@@ -93,6 +93,7 @@
   var PAGES = String(window.HNM_PAGES || '');
   var POLL_MS = 60000;
   var POLL_FAST_MS = 15000;
+  var POLL_DESIGNER_MS = 300000;      // 'designer': the team may resume the job and publish it, so look once every 5 minutes
   var rows = document.querySelectorAll('#steps li');
   var words = document.getElementById('liveWords'), note = document.getElementById('waitNote');
   var H1_DEFAULT = document.getElementById('h1').textContent, stepsEl = document.getElementById('steps');
@@ -244,7 +245,7 @@
       say(doc.words || (state === 'resubmit' ? 'We need a clearer floor plan to make your design. We message you on WhatsApp.'
                                              : 'Our designer is looking at your plan and will message you on WhatsApp.'));
       note.hidden = true;
-      stop();
+      if (state === 'resubmit') stop();        // the customer must upload again: final. 'designer' keeps a slow check (it may turn ready)
       return;
     }
     note.hidden = false;
@@ -282,6 +283,7 @@
   function schedule() {
     if (stopped || document.hidden) { nextAt = 0; return; }
     var now = Date.now(), wait = AL.delay(now, opened, memo ? memo.changedAt : 0) === AL.FAST ? POLL_FAST_MS : POLL_MS;
+    if (memo && memo.state === 'designer') wait = POLL_DESIGNER_MS;
     nextAt = now + wait;
     if (timer) clearTimeout(timer);
     timer = setTimeout(look, wait);

@@ -165,10 +165,11 @@ test('the working line shows only while work goes on; it waits quietly on the th
   // in line behind other homes ("Waiting for your turn"): nothing moves either
   assert.equal(H.mode({ state: 'preparing', progress: { stage: 1, percent: 2 }, queue: { ahead: 2 } }), 'waiting');
   assert.equal(H.mode({ state: 'preparing', progress: { stage: 1, percent: 2 }, queue: { ahead: 0 } }), 'working');
-  for (const doc of [{ state: 'ready' }, { state: 'designer' }, { state: 'resubmit', progress: { stage: 1, percent: 1 } },
+  for (const doc of [{ state: 'ready' }, { state: 'resubmit', progress: { stage: 1, percent: 1 } },
     { state: 'waitlist' }, { state: 'duplicate' }]) {
     assert.equal(H.mode(doc), '', JSON.stringify(doc));
   }
+  assert.equal(H.mode({ state: 'designer' }), 'waiting', 'the team holds it: facts only');
   // a designer prepares it (checking, no progress block): the page still shows it is alive (facts), nothing moves
   assert.equal(H.mode({ state: 'checking', words: 'A designer is preparing this design for you.' }), 'waiting');
   // the working words turn; while a person checks, the line only says so (it never contradicts "The work is done.")
@@ -372,6 +373,7 @@ test('still two kinds of request, both to the customer\'s own page; alive.js tal
   assert.equal((page.match(/fetch\(MINE \+ /g) || []).length, 2);
   assert.match(page, /var POLL_MS = 60000;/);
   assert.match(page, /var POLL_FAST_MS = 15000;/);
+  assert.match(page, /var POLL_DESIGNER_MS = 300000;/);
   assert.match(page, /<script src="alive\.js"><\/script>/);
   assert.doesNotMatch(read('journey/alive.js'), /\bfetch\(|XMLHttpRequest|sendBeacon|WebSocket|https?:/);
   assert.ok(read('deploy/public-pages.txt').split(/\r?\n/).includes('journey/alive.js'));
@@ -379,7 +381,7 @@ test('still two kinds of request, both to the customer\'s own page; alive.js tal
 });
 
 // ------------------------------------------------------------------ 1 Dec 2026: a person has it (designer) and 'checking'
-test('designer: a person has it, so no engine row stays on a stale step; the answer is final and the page stops', async () => {
+test('designer: a person has it, so no engine row stays on a stale step; it keeps a slow check and turns ready', async () => {
   const pg = page();
   await pg.answer(preparing(40));
   assert.equal(pg.els('steps').hidden, false);
@@ -389,8 +391,20 @@ test('designer: a person has it, so no engine row stays on a stale step; the ans
   assert.equal(pg.els('h1').textContent, 'A designer is looking at your plan.');
   assert.match(pg.els('liveWords').textContent, /designer/i);
   assert.equal(pg.els('waitNote').hidden, true);
-  assert.equal(pg.pollDelay(), 0, 'a final answer: no more checks');
+  assert.equal(pg.pollDelay(), 300000, 'the team may resume it: one check every 5 minutes');
+  assert.equal(pg.els('alive').hidden, false);
+  assert.equal(pg.els('alive').classList.contains('alive--waiting'), true, 'facts only, nothing moves');
+  pg.tick(30);
+  assert.match(pg.els('aFacts').textContent, /Last checked 30 seconds ago · Next check in 4 minutes?/);
   for (const t of [pg.els('h1').textContent, pg.els('liveWords').textContent]) assert.doesNotMatch(t, BANNED);
+  // still designer after 5 minutes: same slow check; then the team publishes it
+  await pg.nextPoll(); await pg.answer({ step: 'designer', state: 'designer', version: 1 });
+  assert.equal(pg.pollDelay(), 300000);
+  await pg.nextPoll(); await pg.answer({ step: 'ready', state: 'ready', version: 1 });
+  assert.equal(pg.els('steps').hidden, false);
+  assert.equal(pg.els('h1').textContent, 'Your design is ready.');
+  assert.equal(pg.els('readyBar').hidden, false);
+  assert.equal(pg.pollDelay(), 0, 'ready is final');
 });
 
 test('resubmit: the same, with the service words', async () => {
@@ -398,7 +412,7 @@ test('resubmit: the same, with the service words', async () => {
   await pg.answer({ step: 'designer', state: 'resubmit', version: 1, customerReason: 'blurry', words: 'Please upload a sharp copy.' });
   assert.equal(pg.els('steps').hidden, true);
   assert.equal(pg.els('liveWords').textContent, 'Please upload a sharp copy.');
-  assert.equal(pg.pollDelay(), 0);
+  assert.equal(pg.pollDelay(), 0, 'resubmit is final: the customer uploads again');
 });
 
 test('checking with no progress block: a designer prepares it; the page keeps looking and shows it is alive', async () => {
