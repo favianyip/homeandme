@@ -19,7 +19,7 @@ test('the line under "Your theme" follows the state: making, being checked, read
   assert.deepEqual(themeWords(chosen('ready')), { head: 'Your theme: theme 2.', hint: 'The photos of this theme are ready.' });
   assert.equal(themeWords(chosen('designer')).hint, '');                      // a final answer: no promise of photos
   assert.equal(themeWords({ state: 'preparing', theme: { state: 'generating', canPick: false, optionsReady: 1, optionsTotal: 4 } }).hint,
-    '1 of 4 themes laid out so far.');
+    '1 of 4 themes ready so far.');
   assert.equal(themeWords({ state: 'preparing', theme: { state: 'ready', canPick: true } }).hint, null);
   assert.equal(themeWords({ state: 'preparing' }), null);
   // known-bad: at "checking" the old line never comes back

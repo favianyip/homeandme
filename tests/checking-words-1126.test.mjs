@@ -13,7 +13,7 @@ const P = () => { const sb = { window: {} }; vm.runInNewContext(read('journey/pr
 
 test('at "checking" only the service\'s own line says a person checks before it reaches you', () => {
   const v = P().view({ state: 'checking', progress: { stage: 5, percent: 99, minutesLeft: null } });
-  assert.equal(v.step, 'A person is checking your design');
+  assert.equal(v.step, 'Being checked by our team');
   assert.doesNotMatch(v.left, /reaches you|checks it/);
   const page = read('journey/preparing.html');
   const m = page.match(/NOTE_CHECKING = '([^']*)'/);

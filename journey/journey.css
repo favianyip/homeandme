@@ -301,6 +301,26 @@ fieldset.field legend { margin-bottom: var(--space-2xs); }
 .pbar__fill { width: 0; height: 100%; background: var(--color-accent); }
 .pbar__left { margin: var(--space-xs) 0 0; font: 400 var(--text-sm)/1.4 var(--font-body); color: var(--color-muted); }
 @media (prefers-reduced-motion: no-preference) { .pbar__fill { transition: width 600ms ease-out; } }
+/* it is alive (26 Nov 2026): a soft light along the bar while work goes on, a quiet working line, facts from the page */
+.pbar__track.is-working { position: relative; }
+.pbar__track.is-working::after { content: ""; position: absolute; inset: 0; width: 40%; background: linear-gradient(90deg, transparent, color-mix(in oklab, var(--color-accent) 30%, transparent), transparent); transform: translateX(-100%); pointer-events: none; }
+.alive { margin: calc(-1 * var(--space-lg)) 0 var(--space-xl); }
+.pbar[hidden] + .alive { margin-top: 0; }
+.alive--waiting .alive__line { display: none; }
+.alive__line { display: flex; align-items: center; gap: var(--space-sm); margin: 0; font: 400 var(--text-sm)/1.4 var(--font-body); color: var(--color-ink-2); }
+.alive__mark { display: inline-flex; gap: 4px; }
+.alive__mark span { width: 6px; height: 6px; border-radius: 50%; background: var(--color-accent); opacity: 0.55; }
+.alive__facts { margin: var(--space-xs) 0 0; font: 400 var(--text-sm)/1.4 var(--font-body); color: var(--color-muted); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.alive__say { margin: var(--space-xs) 0 0; font: 400 var(--text-sm)/1.4 var(--font-body); color: var(--color-ink); }
+@media (prefers-reduced-motion: no-preference) {
+  .pbar__track.is-working::after { animation: pbar-sheen 2.4s ease-in-out infinite; }
+  .alive__mark span { animation: alive-dot 1.2s ease-in-out infinite; }
+  .alive__mark span:nth-child(2) { animation-delay: 0.2s; }
+  .alive__mark span:nth-child(3) { animation-delay: 0.4s; }
+  .alive--paused .alive__mark span { animation-play-state: paused; }
+  @keyframes pbar-sheen { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+  @keyframes alive-dot { 0%, 100% { opacity: 0.25; transform: translateY(0); } 50% { opacity: 1; transform: translateY(-2px); } }
+}
 /* 25 Nov 2026: one quiet link under every step (For AI assistants) */
 .footlinks { margin-top: var(--space-md); font-size: var(--text-sm); color: var(--color-muted); }
 .footlinks a { display: inline-flex; align-items: center; min-height: 44px; color: var(--color-muted); }

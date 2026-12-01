@@ -34,20 +34,26 @@
     <div class="pbar__track" id="pTrack" role="progressbar" aria-label="Design progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="1"><div class="pbar__fill" id="pFill"></div></div>
     <p class="pbar__left" id="pLeft" hidden></p>
   </div>
+  <!-- it is alive (owner, 26 Nov 2026): a quiet working line, and facts from this page's own clock -->
+  <div class="alive" id="alive" hidden>
+    <p class="alive__line" aria-hidden="true"><span class="alive__mark"><span></span><span></span><span></span></span><span class="alive__word" id="aWord">Working on your home</span></p>
+    <p class="alive__facts" id="aFacts"></p>
+    <p class="alive__say" id="aSay" role="status" aria-live="polite" hidden></p>
+  </div>
   <!-- the five rows follow status.json: progress.stage 1 to 5 -->
   <ol class="steps" id="steps" aria-label="Progress" aria-live="polite">
     <li class="now">Plan received <span class="state">Now</span></li>
-    <li>Reading your floor plan <span class="state">Next</span></li>
-    <li>Building your 3D model <span class="state">Next</span></li>
-    <li>Setting cameras and making your photos <span class="state">Next</span></li>
+    <li>Understanding your home <span class="state">Next</span></li>
+    <li>Designing your rooms <span class="state">Next</span></li>
+    <li>Preparing your pictures <span class="state">Next</span></li>
     <li>Checked by our designer <span class="state">Next</span></li>
   </ol>
 
   <p class="note" id="liveWords" role="status" hidden></p>
-  <!-- the theme step: shown when status.json says the themes are laid out (theme.canPick) -->
+  <!-- the theme step: shown when status.json says the themes are ready to pick (theme.canPick) -->
   <section class="extras" id="themePick" aria-label="Pick your theme" hidden>
     <h2 class="extras__head" id="themeHead">Pick your theme.</h2>
-    <p class="hint" id="themeHint">Your plan is read and the furniture is laid out in each theme. Pick the one you like; we make its photos next. The pictures here are layout drawings, not the photos.</p>
+    <p class="hint" id="themeHint">Pick the theme you like; we make its photos next. The pictures here are drawings of each theme, not the photos.</p>
     <div id="themeList" style="display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(220px,1fr))"></div>
     <p class="note" id="themeSaid" role="status" hidden></p>
   </section>
@@ -63,7 +69,7 @@
   <div class="jbar" id="readyBar" hidden>
     <a class="btn btn--fill grow" id="readyBtn" href="result.html">See your free design</a>
   </div>
-  <p class="footline" id="foot">This page looks for news once a minute. Keep this page open, or keep its link.</p>
+  <p class="footline" id="foot">This page looks for news by itself while it is open. Keep this page open, or keep its link.</p>
   <p class="footlinks"><a href="../ai-assistants.html">For AI assistants</a></p>
 </div></main>
 
@@ -71,6 +77,7 @@
 <script src="config.js"></script>
 <script src="flow.js"></script>
 <script src="progress.js"></script>
+<script src="alive.js"></script>
 <script>
 (function () {
   // the rail has the journey's four steps, all done once the request is sent
@@ -80,11 +87,15 @@
     document.getElementById('lead').textContent = 'We prepare photos of your ' + s.styleName + ' home, our designer checks them, and we send you a private link. Free, usually within 1 working day.';
   }
 
-  // status.json lives on the Home & Me enquiry service (config.js HNM_PAGES). Once a minute: the contract asks for 60 s or slower.
+  // status.json lives on the Home & Me enquiry service (config.js HNM_PAGES). 26 Nov 2026 (owner: "i cant see weather
+  // isit stuck or running"): every 15 s in the first 5 minutes and while the answer just changed, else once a minute;
+  // nothing while the tab is hidden (alive.js delay)
   var PAGES = String(window.HNM_PAGES || '');
   var POLL_MS = 60000;
+  var POLL_FAST_MS = 15000;
   var rows = document.querySelectorAll('#steps li');
   var words = document.getElementById('liveWords'), note = document.getElementById('waitNote');
+  var H1_DEFAULT = document.getElementById('h1').textContent, stepsEl = document.getElementById('steps');
   var NOTE_WAIT = note.textContent, NOTE_CHECKING = 'This page updates by itself, so keep its link.';
   var bar = document.getElementById('readyBar'), btn = document.getElementById('readyBtn'), foot = document.getElementById('foot');
   var h1 = document.getElementById('h1');
@@ -96,13 +107,15 @@
     Array.prototype.forEach.call(rows, function (li, k) {
       var n = k + 1, st = li.querySelector('.state');
       var cls = (allDone || n < stage) ? 'done' : (n === stage ? 'now' : '');
-      li.className = cls;
-      if (st) st.textContent = cls === 'done' ? 'Done' : (cls === 'now' ? 'Now' : 'Next');
+      var label = cls === 'done' ? 'Done' : (cls === 'now' ? 'Now' : 'Next');
+      if (li.className !== cls) li.className = cls;                 // unchanged rows are not written again
+      if (st && st.textContent !== label) st.textContent = label;
     });
     document.getElementById('steps').setAttribute('data-stage', allDone ? 'done' : String(stage));
   }
-  function say(text) { words.textContent = text || ''; words.hidden = !text; }
-  function stop() { if (timer) { clearInterval(timer); timer = null; } }
+  function say(text) { text = text || ''; if (words.textContent !== text) words.textContent = text; words.hidden = !text; }
+  var stopped = false;
+  function stop() { stopped = true; if (timer) { clearTimeout(timer); timer = null; } }
 
   if (!planId || !/^https:\/\//.test(PAGES)) {
     tick(1, false);
@@ -178,13 +191,13 @@
         card.appendChild(said1);
       }
       if (o.state === 'ready' && typeof o.picture === 'string' && o.picture.indexOf(MINE + 'themes/') === 0) {
-        var img = document.createElement('img'); img.src = o.picture; img.alt = 'Layout drawing of theme ' + o.theme;
+        var img = document.createElement('img'); img.src = o.picture; img.alt = 'Drawing of theme ' + o.theme;
         img.loading = 'lazy'; img.style.cssText = 'width:100%;height:auto;background:#fff;border:1px solid #ddd;border-radius:3px';
         card.appendChild(img);
       }
       var d = document.createElement('p'); d.className = 'extra__desc';
-      d.textContent = o.state === 'ready' ? (o.placeholder && !th.chosen ? 'Layout drawing (the photos come after you pick).' : '')
-                    : (o.state === 'failed' ? 'This theme does not fit your plan.' : 'Being laid out...');
+      d.textContent = o.state === 'ready' ? (o.placeholder && !th.chosen ? 'A drawing of this theme (the photos come after you pick).' : '')
+                    : (o.state === 'failed' ? 'This theme does not fit your plan.' : 'Being prepared...');
       if (d.textContent) card.appendChild(d);
       if (th.canPick && o.state === 'ready') {
         var b = document.createElement('button'); b.type = 'button'; b.className = 'btn btn--fill';
@@ -210,6 +223,7 @@
     var stage = Math.max(1, Math.min(rows.length, parseInt(p.stage, 10) || 1));
     document.getElementById('steps').setAttribute('data-state', state);
     if (state === 'ready') {
+      stepsEl.hidden = false;
       tick(rows.length, true);
       h1.textContent = 'Your design is ready.';
       say('');
@@ -219,28 +233,84 @@
       stop();
       return;
     }
-    if (state === 'designer' || state === 'resubmit') {      // final answers: stop looking
+    // a person is on it (owner, 1 Dec 2026): the engine rows would sit on a stale step, so they are hidden and the page
+    // says who has it. 'designer' and 'resubmit' are final answers (stop looking); 'checking' without a progress block
+    // is a designer preparing the design: keep looking, it turns to 'ready'.
+    var byPerson = state === 'designer' || state === 'resubmit' || (state === 'checking' && !doc.progress);
+    stepsEl.hidden = byPerson;
+    var head = !byPerson ? H1_DEFAULT : state === 'resubmit' ? 'We need a clearer floor plan.' : state === 'designer' ? 'A designer is looking at your plan.' : 'A designer is preparing your design.';
+    if (h1.textContent !== head) h1.textContent = head;
+    if (state === 'designer' || state === 'resubmit') {
       say(doc.words || (state === 'resubmit' ? 'We need a clearer floor plan to make your design. We message you on WhatsApp.'
                                              : 'Our designer is looking at your plan and will message you on WhatsApp.'));
+      note.hidden = true;
       stop();
       return;
     }
-    tick(stage, false);                        // received, preparing, checking, waitlist, duplicate
+    note.hidden = false;
+    if (!byPerson) tick(state === 'checking' ? rows.length : stage, false);   // a person has the last row once it is 'checking'
+    //         // received, preparing, checking, waitlist, duplicate
     // 26 Nov 2026 (lead): at "checking" the service's own line says who checks; the note keeps only the link advice,
     // so the page does not say "a person checks it before it reaches you" twice
     note.textContent = state === 'checking' ? NOTE_CHECKING : NOTE_WAIT;
     var ahead = doc.queue && parseInt(doc.queue.ahead, 10);
     say(doc.words || (ahead > 0 ? 'About ' + ahead + (ahead === 1 ? ' home is' : ' homes are') + ' ahead of yours. Yours starts after them.' : ''));
   }
+  // it is alive: the working line, the facts from this page's own clock, the polite message when something is off
+  var AL = window.HNM_ALIVE, alive = document.getElementById('alive'), aWord = document.getElementById('aWord');
+  var aFacts = document.getElementById('aFacts'), aSay = document.getElementById('aSay'), track = document.getElementById('pTrack');
+  var opened = Date.now(), memo = null, nextAt = 0, mode = '', inFlight = false, sayKind = '', wordAt = opened, wordIx = 0;
+  var store = null;
+  try { store = window.localStorage; } catch (e) { store = null; }
+  var started = AL.startOf(planId, opened, store);
+  var calm = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  function alivePaint() {
+    var now = Date.now(), k = AL.kind(memo, now), off = k === 'unreachable', moving = mode === 'working' && !off && !stopped;
+    alive.hidden = stopped || !(mode || off);
+    alive.classList.toggle('alive--paused', off);
+    alive.classList.toggle('alive--waiting', mode !== 'working');   // waiting on the person, or no answer yet: no working line
+    track.classList.toggle('is-working', moving);
+    if (moving && !calm && now - wordAt >= AL.WORD_MS) { wordAt = now; wordIx += 1; }
+    var w = AL.word(wordIx, memo ? memo.state : '');
+    if (aWord.textContent !== w) aWord.textContent = w;
+    var line = AL.facts({ now: now, lastAt: memo ? memo.lastAt : 0, nextAt: document.hidden ? 0 : nextAt, checking: inFlight,
+      startedAt: started.at, stored: started.stored });
+    if (aFacts.textContent !== line) aFacts.textContent = line;
+    var said = AL.announce(sayKind, k);
+    if (said !== null) { sayKind = k; aSay.textContent = said; aSay.hidden = !said; }
+  }
+  function schedule() {
+    if (stopped || document.hidden) { nextAt = 0; return; }
+    var now = Date.now(), wait = AL.delay(now, opened, memo ? memo.changedAt : 0) === AL.FAST ? POLL_FAST_MS : POLL_MS;
+    nextAt = now + wait;
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(look, wait);
+  }
   function look() {
     var ctrl = new AbortController(), t = setTimeout(function () { ctrl.abort(); }, 12000);
+    inFlight = true;
     fetch(MINE + 'status.json', { mode: 'cors', cache: 'no-store', credentials: 'omit', signal: ctrl.signal })
       .then(function (r) { clearTimeout(t); if (!r.ok) throw new Error('status ' + r.status); return r.json(); })
-      .then(show)
-      .catch(function () { clearTimeout(t); });   // keep the last picture; try again next minute
+      .then(function (doc) {
+        inFlight = false;
+        memo = AL.note(memo, { ok: true, now: Date.now(), doc: doc });
+        mode = AL.mode(doc);
+        show(doc);
+        schedule(); alivePaint();
+      })
+      .catch(function () {                       // keep the last picture; after two misses in a row, say so
+        clearTimeout(t);
+        inFlight = false;
+        memo = AL.note(memo, { ok: false, now: Date.now() });
+        schedule(); alivePaint();
+      });
   }
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) { if (timer) { clearTimeout(timer); timer = null; } nextAt = 0; }
+    else if (!stopped) look();                   // back on the page: check at once
+  });
+  setInterval(alivePaint, 1000);
   look();
-  timer = setInterval(look, POLL_MS);
 })();
 </script>
 </body>
