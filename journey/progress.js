@@ -8,14 +8,15 @@ window.HNM_PROGRESS = (function () {
   function step(doc) {
     var state = String(doc.state || ''), p = doc.progress || {}, th = doc.theme || null;
     var stage = parseInt(p.stage, 10) || 1;
-    if (state === 'checking' && stage >= 4) return 'A person is checking your design';
+    if (state === 'checking') return 'Being checked by our team';   // the engine also uses 'checking' while a picked theme waits for approval
     if (th && th.canPick && !th.chosen) return 'Waiting for your theme choice';
-    if (th && !th.chosen && th.state === 'generating') return 'Laying out your themes';
+    if (th && !th.chosen && th.state === 'generating') return 'Preparing your theme choices';
     if (stage <= 1) return (doc.queue && parseInt(doc.queue.ahead, 10) > 0) ? 'Waiting for your turn' : 'Plan received';
-    if (stage === 2) return 'Reading your plan';
-    if (stage === 3) return th && th.chosen ? 'Placing cameras in your rooms' : 'Designing your rooms';
-    if (stage === 4) return 'Making your pictures';
-    return 'A person is checking your design';
+    // 26 Nov 2026 (owner: "do not inform what our engine is doing"): neutral words, never a step of the work
+    if (stage === 2) return 'Understanding your home';
+    if (stage === 3) return 'Designing your rooms';
+    if (stage === 4) return 'Preparing your pictures';
+    return 'Being checked by our team';
   }
   // {hidden, percent, step, left}: hidden when there is no progress to show (a designer prepares it, a final answer)
   function view(doc) {
@@ -32,7 +33,7 @@ window.HNM_PROGRESS = (function () {
     var s = step(doc);
     if (s === 'Waiting for your theme choice') left = 'It goes on as soon as you pick.';
     // 26 Nov 2026: the service's own line under the bar says who checks; this one only says the machine work is done
-    if (s === 'A person is checking your design') left = 'The work is done.';
+    if (s === 'Being checked by our team') left = (parseInt(p.stage, 10) || 1) >= 4 ? 'The work is done.' : '';
     return { hidden: false, percent: pct, step: s, left: left };
   }
   // keep the highest percent this page has shown: a late or repeated answer never moves the bar back
@@ -43,12 +44,16 @@ window.HNM_PROGRESS = (function () {
     if (v.hidden) return v;
     if (v.percent < shown && v.percent !== 100) v.percent = shown;
     shown = v.percent;
-    els.fill.style.width = v.percent + '%';
-    els.pct.textContent = v.percent + '%';
-    els.step.textContent = v.step;
-    els.track.setAttribute('aria-valuenow', String(v.percent));
-    els.track.setAttribute('aria-valuetext', v.step + ', ' + v.percent + ' percent');
-    els.left.textContent = v.left;
+    // 26 Nov 2026: the page asks more often now; unchanged words are not written again, so a screen reader is not
+    // read the same line every 15 seconds
+    function put(el, text) { if (el.textContent !== text) el.textContent = text; }
+    function attr(el, name, value) { if (el.getAttribute(name) !== value) el.setAttribute(name, value); }
+    if (els.fill.style.width !== v.percent + '%') els.fill.style.width = v.percent + '%';
+    put(els.pct, v.percent + '%');
+    put(els.step, v.step);
+    attr(els.track, 'aria-valuenow', String(v.percent));
+    attr(els.track, 'aria-valuetext', v.step + ', ' + v.percent + ' percent');
+    put(els.left, v.left);
     els.left.hidden = !v.left;
     return v;
   }
@@ -67,7 +72,7 @@ window.HNM_PROGRESS = (function () {
       return { head: 'Your theme: theme ' + th.chosen + '.', hint: hint };
     }
     if (!th.canPick) {
-      return { head: 'Laying out your themes.', hint: (th.optionsReady || 0) + ' of ' + (th.optionsTotal || 4) + ' themes laid out so far.' };
+      return { head: 'Preparing your theme choices.', hint: (th.optionsReady || 0) + ' of ' + (th.optionsTotal || 4) + ' themes ready so far.' };
     }
     return { head: 'Pick your theme.', hint: null };          // null: the page keeps its own explanation
   }

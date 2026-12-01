@@ -22,6 +22,7 @@ journey/preparing.html
 journey/result.html
 journey/flow.js
 journey/progress.js
+journey/alive.js
 journey/send.js
 journey/config.js
 journey/products.js
