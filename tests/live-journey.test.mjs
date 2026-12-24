@@ -17,9 +17,12 @@ const waitingPages = ['preparing.html', 'result.html'];
 const journeyText = ['flow.js', 'send.js', 'config.js', 'products.js', 'journey.css', ...journeyPages];
 const FRONT = 'https://spark-792d.tail223b04.ts.net/hnm';
 
-test('the public pages are exactly the new home, the journey, Contact and Legal', () => {
+test('the public pages are exactly the new home, the journey, the five guides, Contact and Legal', () => {
   assert.deepEqual(publicPages, [
-    '404.html', 'ContactUs.dc.html', 'Legal.dc.html', 'ai-assistants.html', 'index.html',
+    '404.html', 'ContactUs.dc.html', 'Legal.dc.html', 'ai-assistants.html',
+    'guides/concept-visualisation-limitations.html', 'guides/floor-plan-concept-visualisation.html',
+    'guides/hdb-bto-layout-planning.html', 'guides/hdb-resale-layout-planning.html',
+    'guides/how-to-read-hdb-floor-plan.html', 'index.html',
     'journey/check.html', 'journey/preparing.html', 'journey/result.html', 'journey/sent.html', 'journey/style.html',
     'journey/themes.html', 'journey/upload.html',
   ]);

@@ -254,6 +254,8 @@ h3 { font-weight: var(--serif-small); letter-spacing: -0.012em; }
 .foot__line { max-width: 34ch; margin-top: var(--space-lg); font-size: var(--text-lead); line-height: 1.45; color: color-mix(in oklab, var(--color-paper) 78%, var(--color-ink)); }
 .foot__base { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); column-gap: var(--gap-columns); align-items: start; margin-top: var(--space-3xl); padding-top: var(--space-lg); border-top: var(--rule-hair) solid color-mix(in oklab, var(--color-paper) 22%, var(--color-ink)); }
 .foot nav { grid-column: 1 / span 8; }
+.foot nav.foot__guides { grid-column: 1 / -1; margin-bottom: var(--space-lg); }
+.foot__guides p { font-size: var(--text-sm); color: color-mix(in oklab, var(--color-paper) 72%, var(--color-ink)); }
 .foot ul { display: flex; flex-wrap: wrap; column-gap: var(--space-xl); margin: 0; padding: 0; list-style: none; }
 .foot a { display: inline-flex; align-items: center; min-height: 44px; font: 400 var(--text-sm)/1 var(--font-body); color: var(--color-paper); text-decoration: underline; text-decoration-color: color-mix(in oklab, var(--color-paper) 40%, var(--color-ink)); text-underline-offset: 0.2em; white-space: nowrap; transition: text-decoration-color var(--dur-short) var(--ease-out); }
 .foot a:hover { text-decoration-color: var(--color-paper); }
