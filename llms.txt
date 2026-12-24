@@ -49,4 +49,9 @@ A page for people who use an AI assistant, and for the assistant: https://homean
 - [Start your design request](https://homeandme.sg/journey/upload.html)
 - [Contact](https://homeandme.sg/ContactUs.dc.html)
 - [For AI assistants](https://homeandme.sg/ai-assistants.html): how an assistant can help, and what it must not do
+- [How to read an HDB floor plan](https://homeandme.sg/guides/how-to-read-hdb-floor-plan.html): renovation guide
+- [Floor plan concept visualisation](https://homeandme.sg/guides/floor-plan-concept-visualisation.html): renovation guide
+- [HDB BTO layout planning](https://homeandme.sg/guides/hdb-bto-layout-planning.html): renovation guide
+- [HDB resale layout planning](https://homeandme.sg/guides/hdb-resale-layout-planning.html): renovation guide
+- [What concepts cannot tell you](https://homeandme.sg/guides/concept-visualisation-limitations.html): renovation guide
 - [Terms and privacy](https://homeandme.sg/Legal.dc.html): how enquiry details are used, terms and cookies

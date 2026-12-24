@@ -3,6 +3,7 @@
 # Contact and Legal. Every older page left this list on the owner's word; the files stay in the repo.
 # 24 Nov 2026: Designing and Your design (both noindex) are public; the floor plan upload stays behind journey/config.js (closed in the 25 Nov release).
 # 25 Nov 2026: For AI assistants (how an assistant can help a homeowner today; no connector yet).
+# The five renovation guides return at their August 2026 addresses, in the current site style.
 CNAME
 favicon.svg
 robots.txt
@@ -13,6 +14,11 @@ index.html
 ContactUs.dc.html
 Legal.dc.html
 ai-assistants.html
+guides/how-to-read-hdb-floor-plan.html
+guides/floor-plan-concept-visualisation.html
+guides/hdb-bto-layout-planning.html
+guides/hdb-resale-layout-planning.html
+guides/concept-visualisation-limitations.html
 journey/upload.html
 journey/style.html
 journey/themes.html
@@ -496,6 +502,9 @@ assets/images/hnm-logo.png
 assets/images/og-home.png
 support.js
 assets/site/home.css
+assets/site/guide.css
+assets/portfolio/modern-classic-3-room-hdb-design-01-kitchen.jpg
+assets/portfolio/modern-classic-3-room-hdb-design-01-master-bathroom.jpg
 assets/portfolio/hero-minimalist-living.jpg
 assets/home/home-plan-to-design.jpg
 assets/visualise/kk594-master-bedroom.jpg
