@@ -49,13 +49,16 @@ test('every guide links to the other four, and its section links land', async ()
   }
 });
 
-test('concept guides keep the in-development 3D boundary explicit', async () => {
+test('concept guides describe 3D as the live request page does, and keep its limits explicit', async () => {
   const pages = await Promise.all([
     read('guides/floor-plan-concept-visualisation.html'),
     read('guides/concept-visualisation-limitations.html'),
   ]);
+  assert.match(await read('journey/check.html'), /We read your floor plan and build your flat in 3D\./);
   for (const page of pages) {
-    assert.match(page, /floor-plan-to-3D[^<]*still in development/i);
-    assert.match(page, /not part of the live enquiry journey|not a claim that 3D is live today/i);
+    assert.match(page, /We read your floor plan and build your flat in 3D, and a designer checks every design/);
+    assert.doesNotMatch(page, /still in development|3D is live today/i);
+    assert.match(page, /not a measured record of your flat|not a claim that a 3D concept is an exact or measured model/);
+    assert.match(page, /not a construction document/);
   }
 });
