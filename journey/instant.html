@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en-SG">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>See your flat designed now, Home &amp; Me</title>
+<meta name="description" content="Add your floor plan and walk through an instant 3D design of your own flat, in 26 designs and four themes. Free, and your plan stays on your device.">
+<link rel="icon" href="../favicon.svg">
+<link rel="preconnect" href="https://api.fontshare.com">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://api.fontshare.com/v2/css?f[]=sentient@300,400&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="journey.css">
+<link rel="stylesheet" href="instant/instant.css">
+</head>
+<body>
+<div class="air" aria-hidden="true"></div>
+<header class="mast"><div class="container mast__in">
+  <a class="wordmark" href="../" aria-label="Home &amp; Me, home page"><img src="../assets/images/hnm-logo.png" alt="" width="30" height="30" onerror="this.remove()"><span>Home &amp; Me</span></a>
+</div></header>
+
+<main class="jmain" id="main">
+  <noscript><div class="container"><p>This page needs JavaScript to draw your flat. You can still <a href="upload.html">send us your floor plan</a>.</p></div></noscript>
+
+  <!-- 1. the plan -->
+  <section class="container wide jsplit" data-stage="start">
+    <div class="jhead">
+      <h1 tabindex="-1">See your own flat, designed now.</h1>
+      <p class="lead">Add your floor plan. In under a minute you can walk through your rooms, fully furnished, and switch between 26 designs.</p>
+    </div>
+    <div class="form-card">
+      <fieldset class="field"><legend>How big is your flat?</legend>
+        <div class="chips" id="sizes">
+          <label class="chip"><input type="radio" name="size" value="45">2-room</label>
+          <label class="chip"><input type="radio" name="size" value="66">3-room</label>
+          <label class="chip"><input type="radio" name="size" value="92">4-room</label>
+          <label class="chip"><input type="radio" name="size" value="112">5-room</label>
+          <label class="chip"><input type="radio" name="size" value="135">Executive</label>
+        </div>
+        <p class="field-err" id="sizeErr" role="alert" hidden>Choose your flat size first. It sets the scale of your design.</p>
+      </fieldset>
+      <label class="dropzone" id="drop">
+        <input type="file" id="file" accept="application/pdf,.pdf,image/png,image/jpeg,image/webp" aria-label="Add your floor plan">
+        <span class="dz-mark" aria-hidden="true">+</span>
+        <span class="dz-title">Add your floor plan</span>
+        <span class="dz-note">PDF, JPG or PNG. A clear, straight plan works best.</span>
+      </label>
+      <p class="field-err" id="startErr" role="alert" hidden></p>
+      <p class="truth">Your plan is read on this device. It is not uploaded.</p>
+      <p class="truth">No plan with you? <button type="button" class="linkbtn" id="sample">Try it with a sample 4-room flat</button></p>
+    </div>
+    <p class="footlinks"><a href="../ai-assistants.html">For AI assistants</a></p>
+  </section>
+
+  <!-- 2. which plan on the page -->
+  <section class="container wide jsplit" data-stage="pick" hidden>
+    <div class="jhead">
+      <h1 tabindex="-1">Which one is your flat?</h1>
+      <p class="lead" id="pickLead">Tap your flat, or drag a box around it.</p>
+    </div>
+    <div class="form-card">
+      <div class="sheet" id="sheet"><canvas id="sheetPic"></canvas><div id="boxes"></div><div class="lasso" id="lasso" hidden></div></div>
+      <div class="pager" id="pager" hidden><button type="button" class="textlink" id="prev">Previous page</button><span id="pageNo"></span><button type="button" class="textlink" id="next">Next page</button></div>
+      <p class="truth"><button type="button" class="linkbtn" data-restart>Use another file</button></p>
+    </div>
+  </section>
+
+  <!-- 3. are the rooms right -->
+  <section class="container wide jsplit" data-stage="rooms" hidden>
+    <div class="jhead">
+      <h1 tabindex="-1">Are these your rooms?</h1>
+      <p class="lead" id="roomsLead">We coloured in what we read from your plan. If a room is wrong, tap it to fix it.</p>
+      <div class="field size-field"><label for="sqm">Floor area in square metres</label><input type="number" id="sqm" inputmode="numeric" min="25" max="250"></div>
+    </div>
+    <div class="form-card">
+      <div class="trace" id="trace"><canvas id="tracePic"></canvas><svg id="traceMap" role="group" aria-label="Rooms read from your plan"></svg></div>
+      <div class="fix" id="fix" hidden>
+        <div class="field"><label for="kind">This room is</label><select id="kind"></select></div>
+        <div class="fix__more"><button type="button" class="textlink" id="join">Join to next room</button><button type="button" class="textlink" id="drop1">Not part of my flat</button></div>
+      </div>
+      <p class="truth" id="fixHint"><button type="button" class="linkbtn" id="cut" aria-pressed="false">Divide a room</button> <span id="cutNote">if two rooms were read as one.</span></p>
+      <p class="truth"><button type="button" class="linkbtn" id="undo" hidden>Undo</button> <button type="button" class="linkbtn" id="repick">Read a different part of the page</button></p>
+    </div>
+    <div class="jbar"><button type="button" class="textlink" data-restart>Use another file</button><button type="button" class="btn btn--fill grow" id="build">Show my design</button></div>
+  </section>
+
+  <!-- 4. the design -->
+  <section class="studio" data-stage="design" hidden>
+    <h1 class="studio__h" tabindex="-1">Your flat, designed</h1>
+    <div class="stage">
+      <canvas id="view" tabindex="0" aria-label="3D view of your flat. Drag to look around."></canvas>
+      <div class="views" id="views" role="group" aria-label="Rooms"></div>
+      <p class="stage__tip" id="tip"></p>
+    </div>
+    <div class="panel">
+      <p class="panel__name"><span id="lookName"></span><span id="lookLine"></span></p>
+      <fieldset class="field"><legend>Theme</legend><div class="chips" id="themes"></div><p class="hint" id="themeNote"></p></fieldset>
+      <fieldset class="field looks-field"><legend>Design</legend><div class="looks" id="looks"></div></fieldset>
+      <div class="panel__do">
+        <button type="button" class="btn btn--fill" id="send">Have a person check this design</button>
+        <button type="button" class="btn" id="save">Save this picture</button>
+      </div>
+      <p class="truth">This is an instant design, made by a computer on your device. No person has checked it, and sizes come from your plan and are approximate. When you send it to us, we design your flat and a person checks it before it reaches you.</p>
+      <p class="truth"><button type="button" class="linkbtn" id="back">Correct the rooms</button> <button type="button" class="linkbtn" data-restart>Use another plan</button></p>
+    </div>
+  </section>
+
+  <div class="busy" id="busy" role="status" hidden><p id="busyText"></p></div>
+</main>
+
+<script src="products.js"></script>
+<script src="config.js"></script>
+<script src="flow.js"></script>
+<script type="module" src="instant/app.js"></script>
+</body>
+</html>
