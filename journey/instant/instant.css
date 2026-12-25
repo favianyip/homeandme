@@ -1,0 +1,73 @@
+/* Home & Me instant design. Loads after journey.css and uses its tokens. */
+[hidden] { display: none !important; }
+[data-stage] h1:focus { outline: none; }
+.form-card > .dropzone { margin-top: var(--space-lg); }
+.dropzone.is-over { border-color: var(--color-ink); background: var(--color-paper-2); }
+
+/* the page of the file, and the plans found on it */
+.sheet { position: relative; touch-action: none; cursor: crosshair; background: #fff; user-select: none; }
+.sheet canvas, .trace canvas { display: block; width: 100%; height: auto; }
+.sheet button { position: absolute; padding: 0; border: 2px solid var(--color-ink); background: color-mix(in oklab, var(--color-accent) 10%, transparent); cursor: pointer; }
+.sheet button:hover, .sheet button:focus-visible { background: color-mix(in oklab, var(--color-accent) 26%, transparent); outline: 2px solid var(--color-focus); outline-offset: 2px; }
+.lasso { position: absolute; border: 2px dashed var(--color-ink); background: rgb(var(--ink-rgb) / 0.08); pointer-events: none; }
+.pager { display: flex; align-items: center; justify-content: space-between; gap: var(--space-md); }
+
+/* rooms drawn over the plan */
+.trace { position: relative; background: #fff; }
+.trace canvas { opacity: 0.55; }
+.trace svg { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: manipulation; }
+.trace.is-cut svg { touch-action: none; cursor: crosshair; }
+.trace [data-room] { cursor: pointer; fill-opacity: 0.55; outline: none; }
+.trace [data-room]:hover, .trace [data-room]:focus-visible { fill-opacity: 0.8; }
+.trace [data-room][aria-pressed="true"] { fill-opacity: 0.85; stroke: var(--color-ink); }
+.trace text { font: 500 1px/1 var(--font-body); fill: var(--color-ink); text-anchor: middle; pointer-events: none; }
+.fix { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-sm) var(--space-lg); margin-top: var(--space-md); }
+.fix .field { flex: 1 1 14rem; }
+.fix__more { display: flex; flex-wrap: wrap; gap: 0 var(--space-lg); }
+.textlink { border: 0; padding: 0; background: none; font: inherit; cursor: pointer; }
+.size-field { max-width: 15rem; margin-top: var(--space-lg); }
+.linkbtn[aria-pressed="true"] { font-weight: 700; }
+.truth .linkbtn { min-height: 32px; }
+.truth .linkbtn + .linkbtn { margin-left: var(--space-md); }
+
+/* the design: picture first, choices beside or under it */
+.jmain:has([data-stage="design"]:not([hidden])) { padding: 0; }
+.studio { display: grid; }
+.studio__h { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.stage { position: relative; background: #efece5; height: 58svh; min-height: 20rem; }
+.stage canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+.stage canvas:active { cursor: grabbing; }
+.stage canvas:focus-visible { outline: 2px solid var(--color-focus); outline-offset: -4px; }
+.views { position: absolute; inset: auto 0 0 0; display: flex; gap: var(--space-2xs); padding: var(--space-sm); overflow-x: auto; scrollbar-width: none; }
+.views button { flex: none; min-height: 44px; padding: 0 var(--space-md); border: 0; border-radius: var(--radius-pill); background: var(--color-card); color: var(--color-ink); font: 500 var(--text-sm)/1 var(--font-body); cursor: pointer; }
+.views button[aria-pressed="true"] { background: var(--color-ink); color: var(--color-paper); }
+.views button:focus-visible, .look:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+.stage__tip { position: absolute; top: var(--space-sm); left: var(--space-sm); margin: 0; padding: var(--space-2xs) var(--space-sm); background: rgb(var(--ink-rgb) / 0.62); color: #fff; font-size: var(--text-sm); border-radius: var(--radius-pill); pointer-events: none; }
+.stage__tip:empty { display: none; }
+.panel { display: grid; align-content: start; gap: var(--space-lg); padding: var(--space-lg); min-width: 0; }
+.panel .truth { margin: 0; }
+.panel__name { display: grid; gap: var(--space-2xs); margin: 0; }
+.panel__name span:first-child { font: 300 var(--text-2xl)/1.1 var(--font-display); color: var(--color-ink); }
+.panel .hint { margin: var(--space-xs) 0 0; min-height: 3em; }
+.panel__do { display: grid; gap: var(--space-xs); }
+.looks-field { min-width: 0; }
+.looks { display: flex; align-items: start; gap: var(--space-xs); overflow-x: auto; padding: 3px 3px var(--space-xs); margin: 0 -3px; }
+.look { flex: 0 0 7.25rem; padding: 0; border: 0; background: none; color: var(--color-ink-2); font: 400 var(--text-sm)/1.25 var(--font-body); text-align: left; cursor: pointer; }
+.look__sw { display: grid; grid-template-columns: 2fr 1fr 1fr; grid-template-rows: 2fr 1fr; height: 4.25rem; margin-bottom: var(--space-2xs); box-shadow: 0 0 0 1px rgb(var(--ink-rgb) / 0.16); overflow: hidden; }
+.look__sw i:first-child { grid-row: 1 / 3; }
+.look__sw i:last-child { grid-column: 2 / 4; }
+.look[aria-pressed="true"] { color: var(--color-ink); font-weight: 500; }
+.look[aria-pressed="true"] .look__sw { box-shadow: 0 0 0 2px var(--color-ink); }
+@media (min-width: 64.01rem) {
+  .studio { grid-template-columns: minmax(0, 1fr) 25rem; height: calc(100svh - var(--nav-h)); min-height: 34rem; }
+  .stage { height: 100%; min-height: 0; }
+  .panel { overflow-y: auto; border-left: 1px solid var(--color-rule); }
+  .looks { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-sm); overflow: visible; }
+  .panel__do { position: sticky; bottom: calc(-1 * var(--space-lg)); padding: var(--space-sm) 0 var(--space-lg); background: var(--color-paper); border-top: 1px solid var(--color-rule); }
+  [data-stage].jsplit > .jhead { grid-row: 1 / span 24; }
+}
+
+.busy { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; background: color-mix(in oklab, var(--color-paper) 82%, transparent); }
+.busy p { margin: 0; padding-top: var(--space-md); font: 300 var(--text-xl)/1.3 var(--font-display); color: var(--color-ink); text-align: center; background: linear-gradient(var(--color-ink) 0 0) 0 0 / 0 1px no-repeat; animation: reading 5s var(--ease-out) forwards; }
+@keyframes reading { to { background-size: 100% 1px; } }
+@media (prefers-reduced-motion: reduce) { .busy p { animation: none; background-size: 100% 1px; } }
