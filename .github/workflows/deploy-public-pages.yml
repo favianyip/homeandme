@@ -9,6 +9,11 @@ on:
 permissions:
   contents: read
 
+# a newer push to a pull request stops the older check run; runs on main always finish
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -100,12 +105,16 @@ jobs:
             sleep 0.1
           done
           test "$server_ready" = true
-          while IFS= read -r page; do
-            url_path="${page// /%20}"
-            result="/tmp/hnm-pages-smoke-${url_path//\//-}.html"
-            "$browser_bin" --headless --no-sandbox --disable-gpu --virtual-time-budget=3000 --dump-dom \
-              "http://127.0.0.1:4174/$url_path" >"$result"
-          done < <(find _site -type f -name '*.html' -printf '%P\n' | sort)
+          smoke_page() {
+            url_path="${1// /%20}"
+            name="${url_path//\//-}"
+            "$browser_bin" --headless --no-sandbox --disable-gpu --user-data-dir="/tmp/hnm-smoke-profile-$name" \
+              --virtual-time-budget=3000 --dump-dom "http://127.0.0.1:4174/$url_path" >"/tmp/hnm-pages-smoke-$name.html"
+          }
+          export -f smoke_page
+          export browser_bin
+          # four pages at a time; one failed page fails the step
+          find _site -type f -name '*.html' -printf '%P\0' | sort -z | xargs -0 -P 4 -I{} bash -c 'smoke_page "$1"' _ {}
           if grep -Eq 'code 404, message File not found|"GET [^ ]+ HTTP/[0-9.]+" 404' /tmp/hnm-pages-artifact-server.log; then
             cat /tmp/hnm-pages-artifact-server.log >&2
             exit 1
