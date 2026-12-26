@@ -32,6 +32,7 @@ window.HNM_SEND = (function () {
     if (PLAN_TYPES.indexOf(file.type) === -1 && !(named && (!file.type || file.type === 'application/octet-stream'))) {
       return 'That file cannot be read. Use the PDF floor plan of your flat from HDB.';
     }
+    if (file.size === 0) return 'That file cannot be read. Use the PDF floor plan of your flat from HDB.';   // an empty file
     if (file.size > PLAN_MAX_BYTES) return 'That file is over 10 MB. Use the PDF floor plan from HDB.';
     return '';
   }
@@ -72,6 +73,18 @@ window.HNM_SEND = (function () {
     catch (e) { return ''; }
   }
 
+  // encodeURIComponent throws on half of a two-part character (a cut emoji, an odd file name): such a half becomes _
+  function whole(v) {
+    return Array.from(String(v)).map(function (c) { return /^[\uD800-\uDFFF]$/.test(c) ? '_' : c; }).join('');
+  }
+  // The file's name for a request header, at most 120 letters once encoded. Cut between characters, never inside
+  // one: a Chinese character is nine letters, and half of one cannot be read back.
+  function headerName(name) {
+    var chars = Array.from(whole(name || 'floor-plan.pdf')).slice(0, 120);
+    while (encodeURIComponent(chars.join('')).length > 120) chars.pop();
+    return encodeURIComponent(chars.join(''));
+  }
+
   // d = { ref, name, wa, email, styleId, styleName, themeNo, themeName, planName }, file = the floor plan File or null.
   // Resolves { ok, ref, planAttached, planId }. Never throws.
   function send(d, file) {
@@ -80,7 +93,7 @@ window.HNM_SEND = (function () {
     if (file) {
       var headers = {
         'Content-Type': file.type || 'application/pdf',
-        'X-Plan-Filename': encodeURIComponent(file.name || 'floor-plan.pdf').slice(0, 120),
+        'X-Plan-Filename': headerName(file.name),
         'X-Lead-Ref': ref
       };
       if (testerKey()) headers['X-Tester-Key'] = testerKey();
@@ -129,7 +142,7 @@ window.HNM_SEND = (function () {
       '\nDesign: ' + d.styleName +
       '\nTheme ' + d.themeNo + ': ' + d.themeName +
       (d.noPlan ? '' : '\nI will send my floor plan in this chat.');
-    return 'https://wa.me/' + WHATSAPP + '?text=' + encodeURIComponent(text);
+    return 'https://wa.me/' + WHATSAPP + '?text=' + encodeURIComponent(whole(text));
   }
 
   return {
