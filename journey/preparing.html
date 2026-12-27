@@ -155,6 +155,9 @@
   var said = document.getElementById('themeSaid'), sending = false, shownKey = '';
   var PR = window.HNM_PROGRESS;
   var MINE = PAGES + planId + '/';
+  // The service writes full links and may use another of its addresses: compare only what follows the host, and
+  // always load the drawing from this site's own address (MINE), never from the host in the answer.
+  var HOST = /^https:\/\/[^\/?#]+/, MY_PATH = MINE.replace(HOST, '');
   function choose(n, button) {
     if (sending) return;
     sending = true; button.disabled = true; said.hidden = false; said.textContent = 'Saving your choice...';
@@ -191,8 +194,8 @@
         var said1 = document.createElement('p'); said1.className = 'extra__desc'; said1.textContent = PR.optionLine(o);
         card.appendChild(said1);
       }
-      if (o.state === 'ready' && typeof o.picture === 'string' && o.picture.indexOf(MINE + 'themes/') === 0) {
-        var img = document.createElement('img'); img.src = o.picture; img.alt = 'Drawing of theme ' + o.theme;
+      if (o.state === 'ready' && typeof o.picture === 'string' && o.picture.replace(HOST, '').indexOf(MY_PATH + 'themes/') === 0) {
+        var img = document.createElement('img'); img.src = MINE + o.picture.replace(HOST, '').slice(MY_PATH.length); img.alt = 'Drawing of theme ' + o.theme;
         img.loading = 'lazy'; img.style.cssText = 'width:100%;height:auto;background:#fff;border:1px solid #ddd;border-radius:3px';
         card.appendChild(img);
       }
