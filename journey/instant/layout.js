@@ -3,6 +3,7 @@
 // Every piece is { type, room, x, y, w, d, h, turn, ... }: x,y is the centre on the floor, w runs along the wall,
 // d comes out from it, and turn (0, 90, 180, 270) is the way its front looks: 0 = +y, 90 = +x, 180 = -y, 270 = -x.
 import { edgesOf, clearWidth } from './read-plan.js';
+import { AIM, CLEAR, Floor, routes, watching } from './walkways.js';
 
 export const CEILING = 2600, DOOR = 2100, SKIN = 110;
 
@@ -12,9 +13,19 @@ const uniq = (l) => [...new Set(l)].sort((a, b) => a - b);
 
 /* ---------- walls ---------- */
 
+/** A doorway read on the wrong side of a corner would leave a wall across the way: move it to where the two rooms really meet. */
+function straighten(flat) {
+  const lined = (id, o) => { const r = flat.rooms.find((q) => q.id === id); return !r || edgesOf(r.rects).some((e) => e.dir === o.dir && Math.abs(e.at - o.at) < 400 && Math.min(e.to, o.to) - Math.max(e.from, o.from) > (o.to - o.from) / 2); };
+  for (const o of flat.openings) {
+    if (lined(o.a, o) && lined(o.b, o)) continue; const [a, b] = [o.a, o.b].map((id) => flat.rooms.find((q) => q.id === id)); if (!a || !b) continue; let best = null;
+    for (const e of edgesOf(a.rects)) for (const f of edgesOf(b.rects)) { const from = Math.max(e.from, f.from), to = Math.min(e.to, f.to); if (e.dir === f.dir && e.out !== f.out && Math.abs(e.at - f.at) < 300 && to - from > 700 && (!best || to - from > best.to - best.from)) best = { dir: e.dir, at: (e.at + f.at) / 2, from, to }; }
+    if (best) { const m = (best.from + best.to) / 2, w = Math.min(best.to - best.from, Math.max(800, o.to - o.from)) / 2; Object.assign(o, best, { from: m - w, to: m + w }); }
+  }
+}
+
 /** Solid boxes [x0,y0,x1,y1,z0,z1,kind] for walls, the part above doors, and the wall under and over windows. */
 export function buildWalls(flat) {
-  const all = flat.rooms.flatMap((r) => r.rects), xs = [], ys = [];
+  straighten(flat); const all = flat.rooms.flatMap((r) => r.rects), xs = [], ys = [];
   for (const q of all) { xs.push(q[0] - SKIN, q[0], q[2], q[2] + SKIN); ys.push(q[1] - SKIN, q[1], q[3], q[3] + SKIN); }
   const cuts = [], heads = [];
   const inside = (x, y) => inRects(all, x, y);
@@ -79,9 +90,9 @@ function join(list) {
 const rectOf = (p) => { const s = p.turn % 180 === 0, w = s ? p.w : p.d, d = s ? p.d : p.w; return [p.x - w / 2, p.y - d / 2, p.x + w / 2, p.y + d / 2]; };
 export { rectOf };
 
-/** One room being furnished: knows its floor, its doors and what already stands in it. */
+/** One room being furnished: knows its floor, its doors, what already stands in it and which ways through must stay open. */
 class Room {
-  constructor(flat, room) {
+  constructor(flat, room, way) {
     this.flat = flat; this.room = room; this.rects = room.rects; this.items = []; this.keep = [];
     this.edges = edgesOf(room.rects); this.windows = flat.windows.filter((w) => w.room === room.id);
     this.doors = flat.openings.filter((o) => o.a === room.id || o.b === room.id);
@@ -90,7 +101,14 @@ class Room {
       this.keep.push(o.dir === 'x' ? [o.from - 40, g[0] - reach, o.to + 40, g[1] + reach] : [g[0] - reach, o.from - 40, g[1] + reach, o.to + 40]);
     }
     const b = [Math.min(...this.rects.map((q) => q[0])), Math.min(...this.rects.map((q) => q[1])), Math.max(...this.rects.map((q) => q[2])), Math.max(...this.rects.map((q) => q[3]))];
-    this.box = b;
+    this.box = b; this.level = CLEAR; this.ways = [];
+    if (way && way.on.length && MAKE[room.kind] !== nothing) { this.floor = new Floor(room); this.ways = way.on.filter((w) => w.door !== way.by).map((w) => ({ ...w, by: way.by, walls: this.floor.width(this.floor.walls, way.by, w.door) })); }
+  }
+  /** Do all ways through this room stay at least `level` wide (or as wide as the bare walls allow) with these boxes added? */
+  open(boxes = [], level = this.level) {
+    if (!this.ways.length || !level) return true; const key = this.items.length;
+    if (!this.now || this.now.key !== key || this.now.items !== this.items) { const plain = this.floor.space(this.items.filter((i) => !i.flat).map(rectOf)), quiet = watching(this.items); this.now = { key, items: this.items, plain, hush: quiet ? this.floor.space([quiet], plain) : plain }; }
+    return this.ways.every((w) => { const enough = Math.min(level, w.walls); return !enough || this.floor.passes(w.quiet ? this.now.hush : this.now.plain, boxes, w.by, w.door, enough); });
   }
   holds(r) {
     let a = 0; for (const q of this.rects) a += Math.max(0, Math.min(q[2], r[2]) - Math.max(q[0], r[0])) * Math.max(0, Math.min(q[3], r[3]) - Math.max(q[1], r[1]));
@@ -113,7 +131,15 @@ class Room {
       }
     }
   }
-  best(w, d, opt, score) { let b = null, bs = -1e9; for (const p of this.along(w, d, opt)) { const s = score(p); if (s > bs) { bs = s; b = p; } } return bs > -1e8 ? b : null; }
+  /** The best-scoring place along the walls that keeps the ways open. `with` gives boxes that come along, such as a chair;
+   *  `fits` is a last question about a place. */
+  best(w, d, opt, score) {
+    const list = []; for (const p of this.along(w, d, opt)) { const s = score(p); if (s > -1e8) list.push([s, p]); }
+    const hit = list.sort((a, b) => b[0] - a[0]).find(([, p]) => this.open([rectOf(p), ...(opt.with ? opt.with(p) : [])]) && (!opt.fits || opt.fits(p))); return hit ? hit[1] : null;
+  }
+  /** For pieces a room cannot do without: keep the ways open if at all possible, otherwise as wide as they can be. */
+  must(find) { let p = null; for (const level of [CLEAR, 800, 700, 600, 0]) { this.level = level; p = find(); if (p) break; } this.level = CLEAR; return p; }
+  fits(p, opt) { return this.free(rectOf(p), opt) && this.open([rectOf(p)]); }
   add(type, p, more = {}) { const { x, y, w, d, turn } = p; const it = { type, room: this.room.id, x: Math.round(x), y: Math.round(y), w: Math.round(w), d: Math.round(d), h: 800, turn, ...more }; this.items.push(it); return it; }
   doorDistance(p) { return this.doors.length ? Math.min(...this.doors.map((o) => { const m = (o.from + o.to) / 2; return Math.hypot((o.dir === 'x' ? m : o.at) - p.x, (o.dir === 'x' ? o.at : m) - p.y); })) : 3000; }
   windowDistance(p) { return this.windows.length ? Math.min(...this.windows.map((o) => { const m = (o.from + o.to) / 2; return Math.hypot((o.dir === 'x' ? m : o.at) - p.x, (o.dir === 'x' ? o.at : m) - p.y); })) : 3000; }
@@ -130,44 +156,11 @@ function largestRect(rects) {
 
 /* ---------- rooms ---------- */
 
-function living(R, theme) {
+function living(R, theme, alone = false) {
   const list = largestRect(R.rects), sun = (r) => R.windows.filter((w) => (w.dir === 'x' ? Math.min(Math.abs(r[1] - w.at), Math.abs(r[3] - w.at)) < 60 && Math.min(r[2], w.to) - Math.max(r[0], w.from) > 700 : Math.min(Math.abs(r[0] - w.at), Math.abs(r[2] - w.at)) < 60 && Math.min(r[3], w.to) - Math.max(r[1], w.from) > 700)).length;
   const zone = (list.filter((q) => Math.min(q.r[2] - q.r[0], q.r[3] - q.r[1]) >= 2300).sort((a, b) => (sun(b.r) ? 1.8 : 1) * Math.min(b.s, 2.2e7) - (sun(a.r) ? 1.8 : 1) * Math.min(a.s, 2.2e7))[0] || list[0]).r;
   const inZone = (p) => p.x > zone[0] && p.x < zone[2] && p.y > zone[1] && p.y < zone[3];
-  // TV and sofa face each other across the zone; theme 2 swaps the two walls
-  let pair = null;
-  for (const wide of [2400, 2000, 1700, 1400]) {
-    for (const t of R.along(wide, 420)) {
-      if (t.window || !inZone(t)) continue;
-      const s = t.turn % 180 === 0 ? zone[3] - zone[1] : zone[2] - zone[0];
-      const sofaW = theme === 3 ? 1900 : s > 3300 && wide > 1900 ? 2300 : 2000, sofaD = 920;
-      const far = Math.min(s, 4100), gapBack = s - far, c = rel(t, 0, -210 + far - sofaD / 2), sofa = { x: c.x, y: c.y, w: sofaW, d: sofaD, turn: (t.turn + 180) % 360 };
-      if (far < 2350 || !R.free(rectOf(sofa)) || meet(rectOf(sofa), rectOf(t), 900)) continue;
-      const flip = t.turn === 0 || t.turn === 90 ? 1 : -1;
-      const sc = wide / 100 - t.centre / 300 - Math.abs(far - 3300) / 300 - Math.max(0, R.windowDistance(t) - 2200) / 400 - gapBack / 400 + (theme === 2 || theme === 4 ? -flip : flip) * 5;
-      if (!pair || sc > pair.sc) pair = { sc, t, sofa, far, back: gapBack < 120 };
-    }
-    if (pair) break;
-  }
-  if (pair) {
-    const { t, sofa } = pair, mid = pair.far - 420 - sofa.d;
-    if (theme === 2) R.add('feature-wall', { ...rel(t, 0, -210 + 30), w: Math.min(t.edge.to - t.edge.from, t.w + 900), d: 60, turn: t.turn }, { h: CEILING, flat: true });
-    if (theme === 4) R.add('library', { ...rel(t, 0, -210 + 175), w: t.w, d: 350, turn: t.turn }, { h: 2400, tv: true });
-    else R.add('tv', t, { h: theme === 2 ? 300 : 420, float: true, feature: theme === 2 });
-    R.add('sofa', sofa, { h: 800, curved: theme === 2 });
-    const rug = rel(sofa, 0, sofa.d / 2 + mid / 2 - 200); R.add('rug', { ...rug, w: sofa.w + 300, d: Math.min(1700, mid + 500), turn: sofa.turn }, { h: 12, flat: true, round: theme === 2 });
-    if (mid > 1150) R.add('coffee', { ...rel(sofa, 0, sofa.d / 2 + 380 + 280), w: theme === 2 ? 800 : 1050, d: theme === 2 ? 800 : 560, turn: sofa.turn }, { h: 360, round: theme === 2 });
-    for (const side of [1, -1]) {
-      const c = rel(sofa, side * (sofa.w / 2 + 230), -sofa.d / 2 + 230), p = { ...c, w: 400, d: 400, turn: sofa.turn };
-      if (R.free(rectOf(p), { gap: -5 })) { R.add(side > 0 ? 'side-lamp' : 'plant', p, { h: side > 0 ? 1550 : 1300 }); }
-    }
-    if (theme <= 2) for (const side of [1, -1]) {
-      const c = rel(sofa, side * (sofa.w / 2 + 330), sofa.d / 2 + 600), p = { ...c, w: 720, d: 720, turn: (sofa.turn + (side > 0 ? 270 : 90)) % 360 };
-      if (R.free(rectOf(p), { gap: 60 })) { R.add('armchair', p, { h: 760 }); if (theme === 1) break; }
-    }
-    if (theme !== 2) R.add('art', { ...rel(sofa, 0, -sofa.d / 2 + 20), w: 1200, d: 30, turn: sofa.turn }, { h: 800, z: 1250, flat: true, only: pair.back });
-  }
-  dining(R, theme, pair);
+  const pairs = seating(R, theme, zone); arrange(R, theme, alone ? pairs.filter((p) => p.alone) : pairs);
   const front = R.doors.find((o) => o.a === 'out' || o.b === 'out');
   if (front) {
     const m = (front.from + front.to) / 2, at = front.dir === 'x' ? [m, front.at] : [front.at, m];
@@ -177,62 +170,127 @@ function living(R, theme) {
   R.zone = zone;
 }
 
-function dining(R, theme, pair) {
-  const seats = theme === 3 || R.room.area > 30 ? 6 : R.room.area > 15 ? 4 : 2, links = R.doors.filter((o) => { const id = o.a === R.room.id ? o.b : o.a, n = R.flat.rooms.find((r) => r.id === id); return n && n.kind === 'kitchen'; });
-  const goal = links.length ? (o) => [o.dir === 'x' ? (o.from + o.to) / 2 : o.at, o.dir === 'x' ? o.at : (o.from + o.to) / 2] : null, aim = goal ? goal(links[0]) : null;
-  for (const n of uniq([seats, 4, 2]).reverse().filter((v) => v <= seats)) {
-    const len = n === 6 ? 1700 : n === 4 ? 1300 : 750, dep = n === 2 ? 700 : 820; let best = null;
-    for (const turn of [0, 90]) for (let x = R.box[0] + 300; x < R.box[2]; x += 100) for (let y = R.box[1] + 300; y < R.box[3]; y += 100) {
-      const p = { x, y, w: len, d: dep + (n === 2 ? 0 : 1000), turn }, two = n === 2 ? { x, y, w: len + 900, d: dep, turn } : p, r = rectOf(two); if (!R.free(r, { gap: 120 })) continue;
-      const wall = Math.min(...[[-1, 0], [1, 0], [0, -1], [0, 1]].map(([a, b]) => { for (let k = 0; k < 1500; k += 100) if (!R.holds([x + a * ((r[2] - r[0]) / 2 + k) - 5, y + b * ((r[3] - r[1]) / 2 + k) - 5, x + a * ((r[2] - r[0]) / 2 + k) + 5, y + b * ((r[3] - r[1]) / 2 + k) + 5])) return k; return 1500; }));
-      const s = -(aim ? Math.hypot(aim[0] - x, aim[1] - y) : 0) - Math.abs(wall - 250) * 0.8 - (pair ? Math.max(0, 2600 - Math.hypot(pair.sofa.x - x, pair.sofa.y - y)) * 0.6 : 0);
-      if (!best || s > best.s) best = { s, p: { x, y, w: len, d: dep, turn }, r };
+/** Every way the TV and the sofa can face each other across the zone, best first; theme 2 swaps the two walls. */
+function seating(R, theme, zone) {
+  const inZone = (p) => p.x > zone[0] && p.x < zone[2] && p.y > zone[1] && p.y < zone[3], out = [];
+  for (const wide of [2400, 2000, 1700, 1400, 1100]) for (const t of R.along(wide, 420)) {
+    if (t.window || !inZone(t)) continue;
+    const s = t.turn % 180 === 0 ? zone[3] - zone[1] : zone[2] - zone[0];
+    const sofaW = theme === 3 ? 1900 : s > 3300 && wide > 1900 ? 2300 : wide > 1300 ? 2000 : 1700, sofaD = 920;
+    for (const far of s > 3700 ? [Math.min(s, 4100), 3000] : [s]) { // in a long room the sofa may also stand free, with the table behind it
+      const gapBack = s - far, c = rel(t, 0, -210 + far - sofaD / 2), sofa = { x: c.x, y: c.y, w: sofaW, d: sofaD, turn: (t.turn + 180) % 360 };
+      if (far < 2350 || !R.free(rectOf(sofa)) || meet(rectOf(sofa), rectOf(t), 900)) continue;
+      const flip = t.turn === 0 || t.turn === 90 ? 1 : -1;
+      const sc = wide / 100 - t.centre / 300 - Math.abs(far - 3300) / 300 - Math.max(0, R.windowDistance(t) - 2200) / 400 - gapBack / 400 - (far === 3000 ? 3 : 0) + (theme === 2 || theme === 4 ? -flip : flip) * 5;
+      out.push({ sc, wide, t, sofa, far, back: gapBack < 120 });
     }
-    if (!best) continue;
-    const t = R.add('dining', best.p, { h: 750, seats: n, round: n === 2 || (theme === 2 && n === 4) });
-    const chair = (right, fwd, face) => R.add('chair', { ...rel(t, right, fwd), w: 460, d: 500, turn: (t.turn + face) % 360 }, { h: 800 });
-    if (n === 2) { chair(-len / 2 - 150, 0, 90); chair(len / 2 + 150, 0, 270); }
-    else { const k = n / 2; for (let i = 0; i < k; i++) { const at = (i - (k - 1) / 2) * (len / k); chair(at, -dep / 2 - 120, 0); if (theme !== 3) chair(at, dep / 2 + 120, 180); } if (theme === 3) R.add('bench', { ...rel(t, 0, dep / 2 + 160), w: len - 100, d: 380, turn: t.turn }, { h: 450 }); }
-    R.add('pendant', { x: t.x, y: t.y, w: theme === 2 ? 700 : n === 6 ? 1100 : 450, d: 300, turn: t.turn }, { h: 300, z: 1550, flat: true, long: n === 6 && theme !== 2 });
-    return;
+  }
+  // last choice, where no two walls face each other clear of the way: a sofa on its own
+  for (const wide of [1900, 1600]) for (const s of R.along(wide, 900, { front: 700 })) if (inZone(s) && !R.isOpen(s.edge, s.from, s.to)) out.push({ sc: -20 - s.slack / 300 - R.windowDistance(s) / 1000 - (s.window ? 1 : 0), wide, t: s, sofa: s, far: 3000, back: !s.window, alone: true });
+  return out.sort((a, b) => !!a.alone - !!b.alone || b.wide - a.wide || b.sc - a.sc);
+}
+
+/** TV, sofa and dining table, with a clear way past them. When the first choice blocks the way, the cheapest change wins: move
+ *  or turn the table, slide the sofa and TV together, leave out side pieces, take a smaller table, then use another wall. */
+function arrange(R, theme, pairs) {
+  const others = []; for (const p of pairs) if (!others.some((o) => o.wide === p.wide && o.far === p.far && o.t.edge === p.t.edge && Math.hypot(o.t.x - p.t.x, o.t.y - p.t.y) < 400)) others.push(p);
+  const most = theme === 3 || R.room.area > 30 ? 6 : R.room.area > 15 ? 4 : 2, sizes = [6, 4, 2, 1].filter((n) => n <= most); let fit = 0;
+  const attempt = (pair, n, extras, level) => {
+    R.items = []; R.level = level; if (pair) seat(R, theme, pair, extras); if (!R.open()) return false;
+    if (n && !dining(R, theme, pair, n)) return false; if (pair && !extras) sides(R, theme, pair); return true;
+  };
+  // start from the best seating that leaves floor for a table, and the largest table that goes with it
+  let first = pairs[0] || null; for (const p of [first, ...others.slice(1).filter((p) => p.alone === first.alone)]) { fit = sizes.find((n) => attempt(p, n, true, 0)) || 0; if (fit) { first = p; break; } }
+  const slides = first ? pairs.filter((p) => p.wide === first.wide && p.far === first.far && p.t.edge === first.t.edge).map((p) => [Math.hypot(p.t.x - first.t.x, p.t.y - first.t.y), p]).filter(([d]) => d <= 1000).sort((a, b) => a[0] - b[0]).filter(([d], i, l) => !i || Math.floor(d / 100) > Math.floor(l[i - 1][0] / 100)).map(([, p]) => p) : [null];
+  const smaller = [...sizes, 0].filter((n) => n < fit), any = (list, n, extras, levels = [AIM, CLEAR]) => levels.some((v) => list.some((p) => attempt(p, n, extras, v)));
+  const done = any([first], fit, true) || any(slides, fit, true) || any(slides, fit, false) || smaller.some((n) => any(slides, n, false)) || (first && [fit, ...smaller].some((n) => any(others, n, false, [CLEAR])))
+    || [800, 700, 600].some((v) => [fit, ...smaller].some((n) => any(others.length ? others : [null], n, false, [v]))) || attempt(first, fit, true, 0);
+  R.level = CLEAR; return done;
+}
+
+function seat(R, theme, pair, extras) {
+  const { t, sofa } = pair, mid = pair.far - 420 - sofa.d;
+  if (!pair.alone) {
+    if (theme === 2) R.add('feature-wall', { ...rel(t, 0, -210 + 30), w: Math.min(t.edge.to - t.edge.from, t.w + 900), d: 60, turn: t.turn }, { h: CEILING, flat: true });
+    if (theme === 4) R.add('library', { ...rel(t, 0, -210 + 175), w: t.w, d: 350, turn: t.turn }, { h: 2400, tv: true });
+    else R.add('tv', t, { h: theme === 2 ? 300 : 420, float: true, feature: theme === 2 });
+  }
+  R.add('sofa', sofa, { h: 800, curved: theme === 2 });
+  const rug = rel(sofa, 0, sofa.d / 2 + mid / 2 - 200); R.add('rug', { ...rug, w: sofa.w + 300, d: Math.min(1700, mid + 500), turn: sofa.turn }, { h: 12, flat: true, round: theme === 2 });
+  if (theme !== 2) R.add('art', { ...rel(sofa, 0, -sofa.d / 2 + 20), w: 1200, d: 30, turn: sofa.turn }, { h: 800, z: 1250, flat: true, only: pair.back });
+  if (extras) sides(R, theme, pair, true);
+}
+/** Coffee table, lamp, plant and armchairs. Unless `all` is set, only those that leave the ways open. */
+function sides(R, theme, pair, all = false) {
+  const { sofa } = pair, mid = pair.far - 420 - sofa.d, fits = (p, opt) => (all ? R.free(rectOf(p), opt) : R.fits(p, opt));
+  if (mid > 1150) { const p = { ...rel(sofa, 0, sofa.d / 2 + 380 + 280), w: theme === 2 ? 800 : 1050, d: theme === 2 ? 800 : 560, turn: sofa.turn }; if (all || R.fits(p)) R.add('coffee', p, { h: 360, round: theme === 2 }); }
+  for (const side of [1, -1]) {
+    const p = { ...rel(sofa, side * (sofa.w / 2 + 230), -sofa.d / 2 + 230), w: 400, d: 400, turn: sofa.turn };
+    if (fits(p, { gap: -5 })) R.add(side > 0 ? 'side-lamp' : 'plant', p, { h: side > 0 ? 1550 : 1300 });
+  }
+  if (theme <= 2) for (const side of [1, -1]) {
+    const p = { ...rel(sofa, side * (sofa.w / 2 + 330), sofa.d / 2 + 600), w: 720, d: 720, turn: (sofa.turn + (side > 0 ? 270 : 90)) % 360 };
+    if (fits(p, { gap: 60 })) { R.add('armchair', p, { h: 760 }); if (theme === 1) break; }
   }
 }
 
+/** The table and everything around it for n people (1 is a small table with two chairs), or false when there is no place that keeps the ways open. */
+function dining(R, theme, pair, n) {
+  const links = R.doors.filter((o) => { const id = o.a === R.room.id ? o.b : o.a, k = R.flat.rooms.find((r) => r.id === id); return k && k.kind === 'kitchen'; });
+  const goal = (o) => [o.dir === 'x' ? (o.from + o.to) / 2 : o.at, o.dir === 'x' ? o.at : (o.from + o.to) / 2], aim = links.length ? goal(links[0]) : null, quiet = watching(R.items);
+  const len = n === 6 ? 1700 : n === 4 ? 1300 : n === 2 ? 750 : 550, dep = n > 2 ? 820 : n === 2 ? 700 : 600, step = n === 1 ? 50 : 100, list = [];
+  const work = R.items.filter((i) => ['counter', 'fridge', 'washer'].includes(i.type)).map((i) => rectOf({ ...i, ...rel(i, 0, 350), d: i.d + 700 })); // floor to stand on while cooking
+  for (const turn of [0, 90]) for (let x = R.box[0] + 300; x < R.box[2]; x += step) for (let y = R.box[1] + 300; y < R.box[3]; y += step) {
+    const p = { x, y, w: len, d: dep, turn }, r = rectOf(n <= 2 ? { ...p, w: len + (n === 1 ? 800 : 900) } : { ...p, d: dep + 1000 }); if (!R.free(r, { gap: 120 }) || (quiet && meet(r, quiet)) || work.some((k) => meet(r, k))) continue;
+    const wall = Math.min(...[[-1, 0], [1, 0], [0, -1], [0, 1]].map(([a, b]) => { for (let k = 0; k < 1500; k += 100) if (!R.holds([x + a * ((r[2] - r[0]) / 2 + k) - 5, y + b * ((r[3] - r[1]) / 2 + k) - 5, x + a * ((r[2] - r[0]) / 2 + k) + 5, y + b * ((r[3] - r[1]) / 2 + k) + 5])) return k; return 1500; }));
+    list.push([-(aim ? Math.hypot(aim[0] - x, aim[1] - y) : 0) - Math.abs(wall - 250) * 0.8 - (pair ? Math.max(0, 2600 - Math.hypot(pair.sofa.x - x, pair.sofa.y - y)) * 0.6 : 0), p]);
+  }
+  const seats = (t) => {
+    const at = (type, right, fwd, face, w = 460, d = 500, h = 800) => [type, { ...rel(t, right, fwd), w, d, turn: (t.turn + face) % 360 }, { h }];
+    if (n <= 2) return [at('chair', -len / 2 - 150, 0, 90), at('chair', len / 2 + 150, 0, 270)];
+    const k = n / 2, side = (fwd, face) => Array.from({ length: k }, (_, i) => at('chair', (i - (k - 1) / 2) * (len / k), fwd, face)); return [...side(-dep / 2 - 120, 0), ...(theme === 3 ? [at('bench', 0, dep / 2 + 160, 0, len - 100, 380, 450)] : side(dep / 2 + 120, 180))];
+  };
+  const hit = list.sort((a, b) => b[0] - a[0]).find(([, p]) => R.open([rectOf(p), ...seats(p).map(([, q]) => rectOf(q))])); if (!hit) return false;
+  const t = R.add('dining', hit[1], { h: 750, seats: Math.max(2, n), round: n <= 2 || (theme === 2 && n === 4) }); for (const c of seats(t)) R.add(...c);
+  R.add('pendant', { x: t.x, y: t.y, w: theme === 2 ? 700 : n === 6 ? 1100 : 450, d: 300, turn: t.turn }, { h: 300, z: 1550, flat: true, long: n === 6 && theme !== 2 }); return true;
+}
+
 function desk(R, w) {
-  for (const len of [w, 1100, 900]) { const p = R.best(len, 550, { front: 750 }, (q) => (R.windowDistance(q) > 5200 ? -1e9 : -R.windowDistance(q) / 10 - q.slack / 6 + R.doorDistance(q) / 20 - (q.window ? 40 : 0))); if (p) { R.add('desk', p, { h: 740 }); R.add('chair', { ...rel(p, 0, 420), w: 460, d: 500, turn: (p.turn + 180) % 360 }, { h: 800 }); return p; } }
+  const seat = (p) => ({ ...rel(p, 0, 420), w: 460, d: 500, turn: (p.turn + 180) % 360 });
+  for (const len of [w, 1100, 900]) { const p = R.best(len, 550, { front: 750, with: (q) => [rectOf(seat(q))] }, (q) => (R.windowDistance(q) > 5200 ? -1e9 : -R.windowDistance(q) / 10 - q.slack / 6 + R.doorDistance(q) / 20 - (q.window ? 40 : 0))); if (p) { R.add('desk', p, { h: 740 }); R.add('chair', seat(p), { h: 800 }); return p; } }
   return null;
 }
 
 function bedroom(R, theme, main) {
   const sizes = main ? [[1800, 2050], [1520, 2050], [1070, 2000]] : R.room.area > 8 ? [[1520, 2050], [1070, 2000], [920, 1980]] : [[1070, 2000], [920, 1980]];
-  let bed = null;
-  for (const [w, d] of sizes) {
-    bed = R.best(w, d, { front: 550 }, (p) => {
-      if (R.isOpen(p.edge, p.from, p.to)) return -1e9;
-      const sides = p.slack < 60 && w < 1400 ? 1 : Math.min(p.slack, 500) / 250, wantWindow = theme === 2 ? 2.5 : -4;
-      return sides * 3 + (p.window ? wantWindow : 0) - p.centre / 900 + R.doorDistance(p) / 1500;
-    });
-    if (bed) break;
-  }
+  const closet = (w) => R.best(w, 600, { front: 550 }, (q) => (q.window || R.isOpen(q.edge, q.from, q.to) ? -1e9 : -q.slack / 4 + (q.edge === (bed && bed.edge) ? -50 : 0) + R.windowDistance(q) / 60));
+  const stand = (p) => {
+    if (R.isOpen(p.edge, p.from, p.to)) return -1e9;
+    const sides = p.slack < 60 && p.w < 1400 ? 1 : Math.min(p.slack, 500) / 250, wantWindow = theme === 2 ? 2.5 : -4;
+    return sides * 3 + (p.window ? wantWindow : 0) - p.centre / 900 + R.doorDistance(p) / 1500;
+  };
+  // a bed that leaves space for a wardrobe comes first, then any bed that fits
+  const beside = (w) => (p) => { R.items.push({ ...p, type: 'bed' }); const hit = R.along(w, 600, { front: 550, step: 100 }), ok = [...hit].some((q) => !q.window && !R.isOpen(q.edge, q.from, q.to) && R.open([rectOf(q)])); R.items.pop(); return ok; };
+  const bed = R.must(() => {
+    for (const [min, some] of [[1400, sizes.filter(([w]) => w > 1400)], [900, sizes.filter(([w]) => w > 1400)], [900, sizes], [0, sizes]]) for (const [w, d] of some) { const p = R.best(w, d, { front: 550, fits: min && beside(min) }, stand); if (p) return p; }
+    return null;
+  });
   if (bed) {
     R.add('bed', bed, { h: 1050, platform: theme === 3, double: bed.w > 1300 });
-    if (bed.w > 1300) for (const side of [1, -1]) { const c = rel(bed, side * (bed.w / 2 + 230), -bed.d / 2 + 210), p = { ...c, w: 420, d: 400, turn: bed.turn }; if (R.free(rectOf(p), { gap: -5 })) R.add('bedside', p, { h: 480 }); }
+    if (bed.w > 1300) for (const side of [1, -1]) { const c = rel(bed, side * (bed.w / 2 + 230), -bed.d / 2 + 210), p = { ...c, w: 420, d: 400, turn: bed.turn }; if (R.fits(p, { gap: -5 })) R.add('bedside', p, { h: 480 }); }
     if (theme === 2 || theme === 4) R.add('head-wall', { ...rel(bed, 0, -bed.d / 2 + 15), w: Math.min(bed.edge.to - bed.edge.from, bed.w + 1100), d: 30, turn: bed.turn }, { h: bed.window ? 900 : 1300, flat: true });
     if (bed.w > 1300 && main) R.add('rug', { ...rel(bed, 0, bed.d / 2 - 350), w: bed.w + 900, d: 1500, turn: bed.turn }, { h: 10, flat: true });
   }
-  for (const w of [main ? 2700 : 2100, 2100, 1800, 1500, 1200, 900]) {
-    const p = R.best(w, 600, { front: 550 }, (q) => (q.window || R.isOpen(q.edge, q.from, q.to) ? -1e9 : -q.slack / 4 + (q.edge === (bed && bed.edge) ? -50 : 0) + R.windowDistance(q) / 60));
-    if (p) { R.add('wardrobe', p, { h: 2400, doors: Math.max(2, Math.round(w / 450)) }); break; }
-  }
+  for (const w of [main ? 2700 : 2100, 2100, 1800, 1500, 1200, 900]) { const p = closet(w); if (p) { R.add('wardrobe', p, { h: 2400, doors: Math.max(2, Math.round(w / 450)) }); break; } }
   if ((theme >= 3 || !main) && R.room.area > 7.5) desk(R, 1200);
 }
 
 function kitchen(R, theme) {
   const run = (len, opt, sc) => R.best(len, 600, opt, (p) => (R.isOpen(p.edge, p.from, p.to) ? -1e9 : sc(p)));
-  const cold = R.best(680, 680, { front: 500 }, (p) => (p.window ? -1e9 : -p.slack + R.windowDistance(p) / 15 - R.doorDistance(p) / 40));
+  const cold = R.must(() => R.best(680, 680, { front: 500 }, (p) => (p.window ? -1e9 : -p.slack + R.windowDistance(p) / 15 - R.doorDistance(p) / 40)));
   if (cold) R.add('fridge', cold, { h: 1850 });
-  let first = null; const top = Math.max(...R.edges.map((e) => e.to - e.from));
-  for (let len = Math.min(4200, Math.floor(top / 50) * 50); len >= 1200 && !first; len -= 100) first = run(len, { front: 700, step: 25 }, (p) => -p.slack - (p.window ? 30 : 0));
+  const top = Math.max(...R.edges.map((e) => e.to - e.from));
+  const first = R.must(() => { for (let len = Math.min(4200, Math.floor(top / 50) * 50); len >= 1200; len -= 100) { const p = run(len, { front: 700, step: 25 }, (q) => -q.slack - (q.window ? 30 : 0)); if (p) return p; } return null; });
   if (first) {
     R.add('counter', first, { h: 900, hob: true, sink: !0, upper: !first.window });
     for (let len = 2600; len >= 700; len -= 100) {
@@ -241,7 +299,7 @@ function kitchen(R, theme) {
     }
     if (theme === 3) for (const [w, d] of [[1600, 750], [1200, 650]]) {
       const c = rel(first, 0, 300 + 1000 + d / 2), p = { ...c, w, d, turn: (first.turn + 180) % 360 };
-      const pad = rectOf({ ...p, w: w + 700, d: d + 1300 }); if (R.holds(pad) && R.free(rectOf(p), { gap: 600 })) { R.add('island', p, { h: 900 }); for (const k of [-0.5, 0.5]) R.add('stool', { ...rel(p, k * 700, -d / 2 - 150), w: 380, d: 380, turn: p.turn }, { h: 660 }); break; }
+      const pad = rectOf({ ...p, w: w + 700, d: d + 1300 }); if (R.holds(pad) && R.free(rectOf(p), { gap: 600 }) && R.open([pad])) { R.add('island', p, { h: 900 }); for (const k of [-0.5, 0.5]) R.add('stool', { ...rel(p, k * 700, -d / 2 - 150), w: 380, d: 380, turn: p.turn }, { h: 660 }); break; }
     }
   }
   const washer = R.flat.rooms.some((r) => r.kind === 'yard') ? null : R.best(620, 620, { front: 400 }, (p) => -p.slack / 3 - R.windowDistance(p) / 10 - (p.window ? 5 : 0));
@@ -249,32 +307,36 @@ function kitchen(R, theme) {
 }
 
 function bath(R) {
-  const wc = R.best(400, 680, { front: 450 }, (p) => (R.isOpen(p.edge, p.from, p.to) ? -1e9 : -R.windowDistance(p) / 30 + R.doorDistance(p) / 60 - Math.abs(p.slack - 220) / 12)); if (wc) R.add('wc', wc, { h: 780 });
+  const wc = R.must(() => R.best(400, 680, { front: 450 }, (p) => (R.isOpen(p.edge, p.from, p.to) ? -1e9 : -R.windowDistance(p) / 30 + R.doorDistance(p) / 60 - Math.abs(p.slack - 220) / 12))); if (wc) R.add('wc', wc, { h: 780 });
   // the shower takes the end furthest from the door
   let wet = null; for (const [w, d] of [[1200, 850], [900, 850], [800, 750]]) { wet = R.best(w, d, {}, (p) => (p.slack > 30 ? -1e9 : R.doorDistance(p))); if (wet) break; }
   if (wet) R.add('shower', wet, { h: 2000 });
   for (const w of [1100, 900, 700, 550]) { const p = R.best(w, 460, { front: 450 }, (q) => (q.window || R.isOpen(q.edge, q.from, q.to) ? -1e9 : -R.doorDistance(q) / 20 - q.slack / 40)); if (p) { R.add('vanity', p, { h: 850 }); break; } }
 }
 
+const nothing = () => {};
 const MAKE = {
   living, kitchen, bath: (R) => bath(R), main: (R, t) => bedroom(R, t, true), bedroom: (R, t) => bedroom(R, t, false),
   study: (R) => { desk(R, 1400); const p = R.best(900, 320, { front: 500 }, (q) => (q.window ? -1e9 : -q.slack)); if (p) R.add('shelf', p, { h: 2000 }); },
   yard: (R) => { const p = R.best(620, 620, { front: 300 }, (q) => -q.slack); if (p) R.add('washer', p, { h: 860 }); },
   shelter: (R) => { const p = R.best(Math.min(1500, clearWidth(R.rects) - 50), 380, { front: 300 }, (q) => q.w - q.slack); if (p) R.add('shelf', p, { h: 2000 }); },
-  store: () => {}, hall: () => {}, balcony: (R) => { const p = R.best(400, 400, {}, (q) => -q.slack); if (p) R.add('plant', p, { h: 1200 }); }, unsure: () => {},
+  store: nothing, hall: nothing, balcony: (R) => { const p = R.best(400, 400, {}, (q) => -q.slack); if (p) R.add('plant', p, { h: 1200 }); }, unsure: nothing,
 };
 
 /** Furnish the whole flat. theme 1 to 4 follows the four themes on the site: open living, feature wall, dining room, library wall. */
 export function furnish(flat, theme = 1) {
-  const items = [];
+  if (flat.openings.some((o) => !o.gap)) buildWalls(flat); // doorways need their depth before furniture goes in
+  const items = [], ways = routes(flat), done = [];
   for (const room of flat.rooms) {
-    const R = new Room(flat, room); (MAKE[room.kind] || MAKE.unsure)(R, theme);
-    items.push(...R.items.filter((i) => i.only !== false));
+    const R = new Room(flat, room, ways.get(room.id)); (MAKE[room.kind] || MAKE.unsure)(R, theme); done.push(R);
     if (room.kind !== 'bath' && room.kind !== 'shelter' && room.kind !== 'store') for (const w of R.windows) if (w.to - w.from > 700 && room.kind !== 'kitchen' && room.kind !== 'yard') {
       const m = (w.from + w.to) / 2, at = w.at - w.out * 60; items.push({ type: 'curtain', room: room.id, x: w.dir === 'x' ? m : at, y: w.dir === 'x' ? at : m, w: w.to - w.from + 260, d: 110, h: 2450, turn: w.dir === 'x' ? (w.out > 0 ? 180 : 0) : w.out > 0 ? 270 : 90, flat: true, blind: theme === 3 && room.kind !== 'living' });
     }
   }
-  return items;
+  // no floor for a table beside the sofa and TV: a small one goes in the kitchen, or else in place of the TV
+  const table = () => done.some((R) => R.items.some((i) => i.type === 'dining')), of = (k) => done.filter((R) => R.room.kind === k);
+  if (!table() && !of('kitchen').some((R) => dining(R, theme, null, 1))) for (const R of of('living')) { const kept = R.items; R.items = []; living(R, theme, true); if (!table()) R.items = kept; }
+  return [...done.flatMap((R) => R.items.filter((i) => i.only !== false)), ...items];
 }
 
 /** Where a person would stand to photograph each room: {room, kind, n, x, y, tx, ty}. */

@@ -4,6 +4,7 @@ import { openPlan } from './pages.js';
 import { cutRoom, joinRooms, neighbours, removeRoom, resize, setKind } from './edit.js';
 import { LOOKS } from './looks.js';
 import { sampleFlat } from './sample.js';
+import { advice } from './walkways.js';
 
 const $ = (id) => document.getElementById(id), J = window.HNM_JOURNEY, FLOW = window.HNM_FLOW, KEEP = 'hnm_instant_v1';
 const SHORT = { living: 'Living', main: 'Main bedroom', kitchen: 'Kitchen', bedroom: 'Bedroom', study: 'Study', bath: 'Bathroom', yard: 'Yard', balcony: 'Balcony' };
@@ -99,10 +100,10 @@ function rooms() {
 }
 const tip = () => { $('tip').textContent = S.touched ? '' : S.view.at ? 'Drag to look around' : 'Drag to turn, pinch or scroll to zoom'; };
 function labels() {
-  const st = J.styleById(S.look); $('lookName').textContent = st.name; $('lookLine').textContent = st.line || ''; $('themeNote').textContent = NOTES[S.theme - 1];
+  const st = J.styleById(S.look); $('lookName').textContent = st.name; $('lookLine').textContent = st.line || ''; const way = S.view && S.view.items ? advice(S.flat, S.view.items, KINDS) : ''; $('wayNote').textContent = way; $('wayNote').hidden = !way; $('themeNote').textContent = /left out the TV/.test(way) ? '' : NOTES[S.theme - 1];
   for (const b of $('looks').children) b.setAttribute('aria-pressed', String(b.dataset.look === S.look)); for (const l of $('themes').querySelectorAll('input')) l.checked = +l.value === S.theme;
 }
-async function restyle() { labels(); await paint(); S.view.setDesign(S.flat, S.theme, S.look); rooms(); keep(); }
+async function restyle() { labels(); await paint(); S.view.setDesign(S.flat, S.theme, S.look); labels(); rooms(); keep(); }
 function choices() {
   $('looks').replaceChildren(...J.STYLES.filter((s) => LOOKS[s.id]).map((s) => { const L = LOOKS[s.id], b = document.createElement('button'), sw = document.createElement('span'); b.type = 'button'; b.className = 'look'; b.dataset.look = s.id; sw.className = 'look__sw'; sw.setAttribute('aria-hidden', 'true'); for (const c of [L.wall, L.wood, L.sofa, L.floor[1]]) { const i = document.createElement('i'); i.style.background = c; sw.append(i); } b.append(sw, s.name); b.onclick = () => { S.look = s.id; restyle(); }; return b; }));
   $('themes').replaceChildren(...J.THEMES.map((t, i) => { const l = document.createElement('label'), r = document.createElement('input'); l.className = 'chip'; r.type = 'radio'; r.name = 'theme'; r.value = i + 1; r.onchange = () => { S.theme = i + 1; restyle(); }; l.append(r, t.n); return l; }));

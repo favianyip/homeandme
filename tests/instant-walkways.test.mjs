@@ -1,0 +1,56 @@
+// 27 Dec 2026: every instant design keeps a clear way from the main door to every room.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+
+import { setKind } from '../journey/instant/edit.js';
+import { buildWalls, furnish, rectOf } from '../journey/instant/layout.js';
+import { sampleFlat } from '../journey/instant/sample.js';
+import { CLEAR, advice, walkways, watching } from '../journey/instant/walkways.js';
+
+const NAMES = { main: 'Main bedroom', bedroom: 'Bedroom', living: 'Living room' }, THEMES = [1, 2, 3, 4], meet = (a, b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
+const room = (id, kind, ...rects) => ({ id, kind, area: rects.reduce((t, q) => t + (q[2] - q[0]) * (q[3] - q[1]), 0) / 1e6, rects });
+/** A made-up two-room flat of 45 square metres. */
+const smallFlat = () => ({
+  format: 'hnm-flat-v1', ok: true, sqm: 45, mmPerPx: 10, origin: [0, 0],
+  rooms: [room('a', 'living', [3200, 100, 6200, 5300], [3200, 5300, 4900, 7900]), room('b', 'main', [100, 100, 3100, 3300]), room('c', 'bath', [100, 3400, 3100, 5000]), room('d', 'kitchen', [100, 5100, 3100, 7900]), room('e', 'shelter', [5000, 5400, 6200, 7200])],
+  openings: [['b', 'a', 'y', 3150, 2300, 3150], ['c', 'a', 'y', 3150, 4000, 4750], ['d', 'a', 'y', 3150, 5600, 7000, true], ['e', 'a', 'y', 4950, 6200, 6950], ['out', 'a', 'x', 7950, 3600, 4600]].map(([a, b, dir, at, from, to, wide = false]) => ({ a, b, dir, at, from, to, wide })),
+  windows: [['b', 100, -1, 600, 2600], ['a', 100, -1, 3700, 5700], ['d', 7900, 1, 700, 2300]].map(([r, at, out, from, to]) => ({ room: r, dir: 'x', at, out, from, to })),
+});
+
+test('there is a clear way from the main door to every room, in every theme', () => {
+  for (const make of [sampleFlat, smallFlat]) for (const theme of THEMES) {
+    const flat = make(), items = furnish(flat, theme), ways = walkways(flat, items); assert.equal(ways.length, flat.rooms.length - 1, 'every room is reached');
+    for (const w of ways) assert.ok(w.width >= CLEAR, `theme ${theme}: ${w.width} mm to ${w.kind} ${w.room}`);
+  }
+});
+test('the measuring itself: walls, chairs and the floor between TV and sofa all count', () => {
+  const flat = sampleFlat(); buildWalls(flat); const to = (items, id) => walkways(flat, items).find((w) => w.room === id), box = (type, x, y, w, d, turn = 0) => ({ type, room: 'r1', x, y, w, d, h: 800, turn });
+  assert.ok(Math.abs(to([], 'r2').width - 1100) <= 50, 'the bare hall is 1.1 m wide');
+  const chair = to([box('chair', 5000, 4500, 400, 400)], 'r2').width; assert.ok(chair > 600 && chair <= 700, `a chair in the hall leaves 700 mm, not ${chair}`);
+  const across = [box('tv', 6610, 4000, 5700, 420, 90), box('sofa', 9840, 4000, 5700, 920, 270)]; assert.equal(to(across, 'r2').width, 0, 'no way to a bedroom through the TV corner');
+});
+test('a two-room flat still gets a bed, a wardrobe, a sofa and a table, none of them in a doorway', () => {
+  for (const theme of THEMES) {
+    const flat = smallFlat(), items = furnish(flat, theme), solid = items.filter((i) => !i.flat); for (const t of ['bed', 'wardrobe', 'sofa', 'dining']) assert.ok(solid.some((i) => i.type === t), `theme ${theme}: ${t}`);
+    for (const o of flat.openings) { const door = o.dir === 'x' ? [o.from, o.at - 600, o.to, o.at + 600] : [o.at - 600, o.from, o.at + 600, o.to]; for (const i of solid) assert.ok(!meet(rectOf(i), door), `theme ${theme}: ${i.type} in the doorway of ${o.a}`); }
+    const quiet = watching(items), table = solid.find((i) => i.type === 'dining'); assert.ok(!quiet || !meet(rectOf(table), quiet), 'the table is not between TV and sofa');
+  }
+});
+test('correcting a swapped name furnishes both rooms again', () => {
+  const flat = smallFlat(); flat.rooms[0].kind = 'main'; flat.rooms[1].kind = 'living'; setKind(flat, 'b', 'main'); setKind(flat, 'a', 'living');
+  const items = furnish(flat, 1); assert.ok(items.some((i) => i.type === 'bed' && i.room === 'b')); assert.ok(items.some((i) => i.type === 'sofa' && i.room === 'a')); assert.ok(!items.some((i) => i.type === 'bed' && i.room === 'a'));
+});
+test('a doorway read on the wrong side of a corner is put where the rooms meet', () => {
+  const flat = smallFlat(); Object.assign(flat.openings[0], { dir: 'x', at: 3200, from: 2300, to: 3150 }); buildWalls(flat); assert.equal(flat.openings[0].dir, 'y'); assert.ok(walkways(flat, []).find((w) => w.room === 'b').width >= CLEAR);
+});
+test('customers are told in plain words when a way is narrow or something was left out', () => {
+  const flat = sampleFlat(), items = furnish(flat, 1); assert.equal(advice(flat, items, NAMES), '');
+  const blocked = [...items, { type: 'plant', room: 'r1', x: 5000, y: 4850, w: 500, d: 500, h: 900, turn: 0 }]; assert.match(advice(flat, blocked, NAMES), /We could not keep a clear 90 cm way to the .*bedroom.* narrows to about \d+ cm/);
+  assert.match(advice(flat, items.filter((i) => i.type !== 'dining'), NAMES), /We left out the dining table/);
+  const thin = sampleFlat(); thin.rooms[0].rects[1][3] = 5000; thin.openings.find((o) => o.a === 'r5').at = 5250; assert.match(advice(thin, furnish(thin, 1), NAMES), /is only about 7\d cm wide before any furniture/);
+  assert.match(readFileSync(new URL('../journey/instant.html', import.meta.url), 'utf8'), /id="wayNote"/);
+});
+test('the walkway code is public and sends nothing', () => {
+  assert.ok(readFileSync(new URL('../deploy/public-pages.txt', import.meta.url), 'utf8').includes('journey/instant/walkways.js\n')); assert.doesNotMatch(readFileSync(new URL('../journey/instant/walkways.js', import.meta.url), 'utf8'), /\bfetch\(|XMLHttpRequest|sendBeacon|WebSocket|https?:/);
+});

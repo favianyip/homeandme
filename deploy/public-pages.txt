@@ -40,6 +40,7 @@ journey/instant/read-plan.js
 journey/instant/reader.js
 journey/instant/sample.js
 journey/instant/view.js
+journey/instant/walkways.js
 journey/instant/vendor/three.js
 journey/instant/vendor/three.LICENSE.txt
 journey/instant/vendor/pdf.mjs
