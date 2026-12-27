@@ -14,49 +14,79 @@ export const FORMAT = 'hnm-flat-v1';
 
 /* ---------- small image tools ---------- */
 
+let gaps = new Uint16Array(0);   // working space, used again by every call
+/** Rows to the nearest pixel equal to `on` in the same column, at most `most`. Masks hold only 0 and 1. */
+function columnGaps(mask, W, H, on, most) {
+  if (gaps.length !== W * H) gaps = new Uint16Array(W * H);
+  const gap = gaps.fill(most);
+  for (let p = 0; p < W; p++) if (mask[p] === on) gap[p] = 0;
+  for (let p = W, up = 0; p < gap.length; p++, up++) { if (mask[p] === on) gap[p] = 0; else { const d = gap[up]; if (d < most) gap[p] = d + 1; } }
+  for (let p = gap.length - W - 1, down = gap.length - 1; p >= 0; p--, down--) { const d = gap[down] + 1; if (d < gap[p]) gap[p] = d; }
+  return gap;
+}
+
 /** Euclidean distance (px) from every pixel to the nearest pixel where mask is 1. */
 export function distanceTo(mask, W, H) {
-  const INF = 1e9, f = new Float64Array(Math.max(W, H)), out = new Float32Array(W * H);
-  const v = new Int32Array(Math.max(W, H)), z = new Float64Array(Math.max(W, H) + 1);
-  const pass = (n, get, set) => {
-    for (let i = 0; i < n; i++) f[i] = get(i);
+  const INF = 1e9, NONE = 65535, FAR = 1e8, gap = columnGaps(mask, W, H, 1, NONE), out = new Float32Array(W * H);
+  const f = new Float64Array(W), v = new Int32Array(W), z = new Float64Array(W + 1);
+  for (let row = 0; row < out.length; row += W) {
+    for (let x = 0; x < W; x++) { const d = gap[row + x]; f[x] = d === NONE ? FAR : d * d; }
     let k = 0; v[0] = 0; z[0] = -INF; z[1] = INF;
-    for (let q = 1; q < n; q++) {
-      let s = ((f[q] + q * q) - (f[v[k]] + v[k] * v[k])) / (2 * q - 2 * v[k]);
-      while (s <= z[k]) { k--; s = ((f[q] + q * q) - (f[v[k]] + v[k] * v[k])) / (2 * q - 2 * v[k]); }
+    for (let q = 1; q < W; q++) {
+      const fq = f[q] + q * q; let s = (fq - (f[v[k]] + v[k] * v[k])) / (2 * q - 2 * v[k]);
+      while (s <= z[k]) { k--; s = (fq - (f[v[k]] + v[k] * v[k])) / (2 * q - 2 * v[k]); }
       k++; v[k] = q; z[k] = s; z[k + 1] = INF;
     }
     k = 0;
-    for (let q = 0; q < n; q++) { while (z[k + 1] < q) k++; set(q, (q - v[k]) * (q - v[k]) + f[v[k]]); }
-  };
-  for (let i = 0; i < W * H; i++) out[i] = mask[i] ? 0 : 1e8;
-  for (let x = 0; x < W; x++) pass(H, (y) => out[y * W + x], (y, d) => { out[y * W + x] = d; });
-  for (let y = 0; y < H; y++) pass(W, (x) => out[y * W + x], (x, d) => { out[y * W + x] = d; });
-  for (let i = 0; i < W * H; i++) out[i] = Math.sqrt(out[i]);
+    for (let q = 0; q < W; q++) { while (z[k + 1] < q) k++; const d = q - v[k]; out[row + q] = Math.sqrt(d * d + f[v[k]]); }
+  }
   return out;
 }
-const invert = (m) => { const o = new Uint8Array(m.length); for (let i = 0; i < m.length; i++) o[i] = m[i] ? 0 : 1; return o; };
-const grow = (m, W, H, r) => { const d = distanceTo(m, W, H), o = new Uint8Array(m.length); for (let i = 0; i < o.length; i++) o[i] = d[i] <= r ? 1 : 0; return o; };
-const shrink = (m, W, H, r) => { const d = distanceTo(invert(m), W, H), o = new Uint8Array(m.length); for (let i = 0; i < o.length; i++) o[i] = d[i] > r ? 1 : 0; return o; };
+
+/** Same answer as distanceTo(...) <= r, many times faster: a column gap g reaches sqrt(r² - g²) pixels to each side.
+ *  Marks with `yes` every pixel within r of a pixel whose mask is `on`, and the rest with the opposite. */
+export function within(mask, W, H, r, on, yes) {
+  let most = Math.floor(r * r) + 2; while (most > 0 && Math.fround(Math.sqrt(most)) > r) most--;
+  const R = Math.floor(Math.sqrt(most)), side = new Int32Array(R + 2).fill(-W - 1); for (let g = 0; g <= R; g++) side[g] = Math.floor(Math.sqrt(most - g * g));
+  const gap = columnGaps(mask, W, H, on, R + 1), out = new Uint8Array(W * H).fill(1 - yes);
+  for (let row = 0, end = W; row < out.length; row = end, end += W) {
+    let first = row; while (first < end && gap[first] > R) first++;
+    if (first === end) continue;
+    let last = end - 1; while (gap[last] > R) last--;
+    for (let p = first, reach = -1; p < end && (p <= last || reach >= p); p++) { const to = p + side[gap[p]]; if (to > reach) reach = to; if (reach >= p) out[p] = yes; }
+    for (let p = last, reach = end; p >= row && (p >= first || reach <= p); p--) { const to = p - side[gap[p]]; if (to < reach) reach = to; if (reach <= p) out[p] = yes; }
+  }
+  return out;
+}
+const grow = (m, W, H, r) => within(m, W, H, r, 1, 1);
+const shrink = (m, W, H, r) => within(m, W, H, r, 0, 0);
 const open = (m, W, H, r) => grow(shrink(m, W, H, r), W, H, r);
 const close = (m, W, H, r) => shrink(grow(m, W, H, r), W, H, r);
 
-/** Connected pieces of a mask (4-neighbour): labels from 1, with box and pixel count. */
+/** Connected pieces of a mask (4-neighbour): labels from 1, with box and pixel count.
+ *  Works on whole stretches of a row at a time: a stretch joins every stretch it touches in the row above. */
 export function pieces(mask, W, H) {
-  const lab = new Int32Array(W * H), list = [null], st = new Int32Array(W * H);
-  for (let s = 0; s < W * H; s++) {
-    if (!mask[s] || lab[s]) continue;
-    const id = list.length, c = { id, n: 0, x0: W, y0: H, x1: 0, y1: 0 };
-    let top = 0; st[top++] = s; lab[s] = id;
-    while (top) {
-      const p = st[--top], x = p % W, y = (p / W) | 0; c.n++;
-      if (x < c.x0) c.x0 = x; if (x > c.x1) c.x1 = x; if (y < c.y0) c.y0 = y; if (y > c.y1) c.y1 = y;
-      if (x > 0 && mask[p - 1] && !lab[p - 1]) { lab[p - 1] = id; st[top++] = p - 1; }
-      if (x < W - 1 && mask[p + 1] && !lab[p + 1]) { lab[p + 1] = id; st[top++] = p + 1; }
-      if (y > 0 && mask[p - W] && !lab[p - W]) { lab[p - W] = id; st[top++] = p - W; }
-      if (y < H - 1 && mask[p + W] && !lab[p + W]) { lab[p + W] = id; st[top++] = p + W; }
+  const lab = new Int32Array(W * H), list = [null], from = [], to = [], root = [];
+  const top = (i) => { while (root[i] !== i) { root[i] = root[root[i]]; i = root[i]; } return i; };
+  let above = 0;
+  for (let y = 0; y < H; y++) {
+    const row = y * W, end = row + W, here = from.length;
+    for (let p = row; p < end;) {
+      if (!mask[p]) { p++; continue; }
+      const a = p; while (p < end && mask[p]) p++;
+      const i = from.length; from.push(a); to.push(p); root.push(i);
+      while (above < here && to[above] <= a - W) above++;
+      for (let k = above; k < here && from[k] < p - W; k++) { const u = top(k), v = top(i); if (u < v) root[v] = u; else root[u] = v; }
     }
-    list.push(c);
+    above = here;
+  }
+  const ids = new Int32Array(from.length);
+  for (let i = 0; i < from.length; i++) {
+    const r = top(i), y = (from[i] / W) | 0, x0 = from[i] - y * W, x1 = to[i] - 1 - y * W;
+    if (!ids[r]) { ids[r] = list.length; list.push({ id: list.length, n: 0, x0: W, y0: H, x1: 0, y1: 0 }); }
+    const c = list[ids[r]]; c.n += to[i] - from[i];
+    if (x0 < c.x0) c.x0 = x0; if (x1 > c.x1) c.x1 = x1; if (y < c.y0) c.y0 = y; if (y > c.y1) c.y1 = y;
+    lab.fill(c.id, from[i], to[i]);
   }
   return { lab, list };
 }
@@ -155,10 +185,10 @@ function wallMask(g, W, H, way, mm) {
 /** Paper outside the flat: what a wide disc can reach from the edge of the page without crossing any line. An empty room is not outside. */
 function openAir(wall, g, W, H, r, paper) {
   const ink = new Uint8Array(W * H); for (let p = 0; p < ink.length; p++) ink[p] = wall[p] || g[p] < paper - 30 ? 1 : 0;
-  const far = distanceTo(ink, W, H), free = new Uint8Array(W * H), st = []; const go = (p) => { if (!free[p] && far[p] > r) { free[p] = 1; st.push(p); } };
+  const tight = grow(ink, W, H, r), free = new Uint8Array(W * H), st = []; const go = (p) => { if (!free[p] && !tight[p]) { free[p] = 1; st.push(p); } };
   for (let x = 0; x < W; x++) { go(x); go((H - 1) * W + x); } for (let y = 0; y < H; y++) { go(y * W); go(y * W + W - 1); }
   while (st.length) { const p = st.pop(), x = p % W; if (x) go(p - 1); if (x < W - 1) go(p + 1); if (p >= W) go(p - W); if (p < W * (H - 1)) go(p + W); }
-  const back = distanceTo(free, W, H); for (let p = 0; p < free.length; p++) free[p] = back[p] <= r ? 1 : 0; return free;
+  return grow(free, W, H, r);
 }
 
 /** Close the gaps in the outer wall. A gap with long thin lines is a window; a short gap is the front door.
@@ -168,21 +198,30 @@ function sealOuter(wall, g, W, H, mm, strict) {
   const band = Math.round(px(150)), near = Math.round(px(520)), far = Math.round(px(1500)), hop = Math.max(2, Math.round(px(45)));
   const open = strict ? openAir(wall, g, W, H, px(640), paper) : null;
   for (const horiz of [true, false]) {
-    const A = horiz ? H : W, B = horiz ? W : H, at = (a, b) => (horiz ? a * W + b : b * W + a);
+    const A = horiz ? H : W, B = horiz ? W : H, da = horiz ? W : 1, db = horiz ? 1 : W;   // steps across and along the wall run
+    // running counts, made only for the lines that are asked about, so any stretch is counted in one step:
+    // inked: spots p, p - 2, p - 4 ... along the run with ink on them or just before them; built: walls across the run
+    const inked = new Uint16Array(W * H), inkDone = new Uint8Array(A), built = new Uint16Array(W * H), builtDone = new Uint8Array(B);
+    const inkRow = (a) => { if (inkDone[a]) return; inkDone[a] = 1; for (let b = 0, p = a * da; b < B; b++, p += db) inked[p] = (b > 1 ? inked[p - 2 * db] : 0) + (g[p] < paper - 30 || g[p - da] < paper - 30 ? 1 : 0); };
+    const wallsAcross = (b, r0, r1) => { if (!builtDone[b]) { builtDone[b] = 1; for (let r = 0, p = b * db, n = 0; r < A; r++, p += da) built[p] = n += wall[p]; } const p = b * db; return built[r1 * da + p] - (r0 ? built[(r0 - 1) * da + p] : 0); };
     const clearSide = (a, from, to, side) => {
-      let n = 0, bad = 0, air = 0;
-      for (let t = from; t <= to; t += hop * 3) for (let o = 0; o <= px(2600); o += o < near ? 1 : hop * 2) { const r = a + side * o; if (r >= 0 && r < A && wall[at(r, t)]) return false; }
+      const last = Math.min(A - 1, Math.max(0, a + side * near)), lo = Math.min(a, last), hi = Math.max(a, last);
+      for (let t = from; t <= to; t += hop * 3) {
+        if (wallsAcross(t, lo, hi)) return false;
+        for (let o = near + hop * 2; o <= px(2600); o += hop * 2) { const r = a + side * o; if (r < 0 || r >= A) break; if (wall[r * da + t * db]) return false; }
+      }
+      const n = (Math.floor((to - from) / hop) + 1) * (Math.floor((far - near) / hop) + 1); let bad = 0, air = 0;
       for (let t = from; t <= to; t += hop) for (let o = near; o <= far; o += hop) {
-        const r = a + side * o; n++;
+        const r = a + side * o;
         if (r < 0 || r >= A) { air++; continue; }
-        const p = at(r, t); if (wall[p]) return false; if (!open || open[p]) air++; if (Math.abs(g[p] - paper) > 9) bad++;
+        const p = r * da + t * db; if (wall[p]) return false; if (!open || open[p]) air++; if (Math.abs(g[p] - paper) > 9 && ++bad >= n * 0.12) return false;
       }
       return bad < n * 0.12 && air > n * 0.5;
     };
     for (let a = 0; a < A; a++) {
       let end = -1;
       for (let b = 0; b < B; b++) {
-        if (!wall[at(a, b)]) continue;
+        if (!wall[a * da + b * db]) continue;
         const gap = b - end - 1;
         if (end >= 0 && gap > px(350) && gap < px(4800)) {
           const from = end + 1 + Math.round(gap * 0.12), to = b - 1 - Math.round(gap * 0.12);
@@ -191,14 +230,13 @@ function sealOuter(wall, g, W, H, mm, strict) {
             let lines = 0, inLine = false;
             for (let o = -band; o <= band; o++) {
               const r = a + o; if (r < 1 || r >= A) continue;
-              let hit = 0, n = 0;
-              for (let t = end + 2; t < b - 1; t += 2) { n++; if (g[at(r, t)] < paper - 30 || g[at(r - 1, t)] < paper - 30) hit++; }
+              const n = Math.ceil((b - end - 3) / 2), hit = (inkRow(r), inked[r * da + (end + 2 * n) * db] - inked[r * da + end * db]);
               const is = n > 0 && hit / n > 0.88;
               if (is && !inLine) lines++;
               inLine = is;
             }
             const door = gap < px(1450) && gap > px(700) && !(up && down);
-            if (lines >= 2 || door) for (let t = end + 1; t < b; t++) { const p = at(a, t); out[p] = 1; sealed[p] = lines >= 2 && !(door && lines < 3) ? 1 : 2; }
+            if (lines >= 2 || door) for (let t = end + 1; t < b; t++) { const p = a * da + t * db; out[p] = 1; sealed[p] = lines >= 2 && !(door && lines < 3) ? 1 : 2; }
           }
         }
         end = b;
@@ -208,6 +246,8 @@ function sealOuter(wall, g, W, H, mm, strict) {
   return { wall: out, sealed };
 }
 
+const only = (m, value) => { const o = new Uint8Array(m.length); for (let i = 0; i < o.length; i++) o[i] = m[i] === value ? 1 : 0; return o; };
+
 /** The tone of the paper round the drawing. */
 function paperTone(g, W, H) {
   const n = new Uint32Array(256);
@@ -216,46 +256,50 @@ function paperTone(g, W, H) {
   return best;
 }
 
-/** Cut open floor into rooms where it narrows to a doorway; every room keeps its floor up to the walls. */
-function cutRooms(wall, W, H, mm, neck) {
-  const px = (v) => v / mm; let dist = distanceTo(wall, W, H);
+/** The floor inside the flat, and how far each spot is from a wall. The same for every doorway width that is tried. */
+function floorOf(wall, W, H, mm) {
+  const px = (v) => v / mm;
   // the outside: everything a 2.5 m wide disc can reach from the edge of the sheet, so it cannot pass a
   // balcony, a service yard or a missing window line
-  const wide = new Uint8Array(W * H); for (let i = 0; i < wide.length; i++) wide[i] = dist[i] > px(1250) ? 1 : 0;
-  const reach = pieces(wide, W, H), edge = new Set();
-  for (let x = 0; x < W; x++) { edge.add(reach.lab[x]); edge.add(reach.lab[(H - 1) * W + x]); }
-  for (let y = 0; y < H; y++) { edge.add(reach.lab[y * W]); edge.add(reach.lab[y * W + W - 1]); }
-  edge.delete(0);
-  for (let i = 0; i < wide.length; i++) wide[i] = edge.has(reach.lab[i]) ? 1 : 0;
+  const wide = grow(wall, W, H, px(1250)); for (let i = 0; i < wide.length; i++) wide[i] = 1 - wide[i];
+  const reach = pieces(wide, W, H), edge = new Uint8Array(reach.list.length);
+  for (let x = 0; x < W; x++) { edge[reach.lab[x]] = 1; edge[reach.lab[(H - 1) * W + x]] = 1; }
+  for (let y = 0; y < H; y++) { edge[reach.lab[y * W]] = 1; edge[reach.lab[y * W + W - 1]] = 1; }
+  edge[0] = 0;
+  for (let i = 0; i < wide.length; i++) wide[i] = edge[reach.lab[i]];
   const out0 = grow(wide, W, H, px(1250)); wall = wall.slice();
   const beyond = new Uint8Array(W * H); for (let i = 0; i < beyond.length; i++) if (out0[i] && !wall[i]) { beyond[i] = 1; wall[i] = 1; }
-  dist = distanceTo(wall, W, H);
+  return { wall, beyond, dist: distanceTo(wall, W, H) };
+}
+
+/** Cut open floor into rooms where it narrows to a doorway; every room keeps its floor up to the walls. */
+function cutRooms({ wall, beyond, dist }, W, H, mm, neck) {
+  const px = (v) => v / mm, narrow = px(neck);
   const core = new Uint8Array(W * H);
-  for (let i = 0; i < core.length; i++) core[i] = dist[i] > px(neck) ? 1 : 0;
+  for (let i = 0; i < core.length; i++) core[i] = dist[i] > narrow ? 1 : 0;
   const { lab, list } = pieces(core, W, H);
-  const keep = list.map((c) => c && c.n >= px(180) * px(180));
-  const out = new Int32Array(W * H);
-  // flood downhill: the floor furthest from walls first, so rooms meet exactly at the doorway
-  const steps = Math.ceil(px(neck)) + 2, buckets = Array.from({ length: steps }, () => []);
-  const put = (p) => buckets[Math.min(steps - 1, Math.max(0, Math.floor(dist[p])))].push(p);
-  for (let i = 0; i < out.length; i++) if (core[i] && keep[lab[i]]) out[i] = lab[i];
-  for (let i = 0; i < out.length; i++) if (out[i]) {
-    const x = i % W;
-    if ((x > 0 && !out[i - 1]) || (x < W - 1 && !out[i + 1]) || (i >= W && !out[i - W]) || (i < W * (H - 1) && !out[i + W])) put(i);
+  const labels = list.length, size = new Int32Array(labels), first = new Int32Array(labels).fill(W * H);
+  for (const c of list) if (c && c.n >= px(180) * px(180)) size[c.id] = c.n;
+  // flood downhill: the floor furthest from walls first, so rooms meet exactly at the doorway. Each level is a queue:
+  // `next` links a spot to the one that joined after it
+  const out = lab, steps = Math.ceil(narrow) + 2, head = new Int32Array(steps).fill(-1), tail = new Int32Array(steps).fill(-1), next = new Int32Array(W * H).fill(-1);
+  const join = (p, most) => { const b = Math.min(most, Math.floor(dist[p])); if (head[b] < 0) head[b] = p; else next[tail[b]] = p; tail[b] = p; };
+  for (let i = 0; i < out.length; i++) if (out[i] && !size[out[i]]) out[i] = 0;
+  for (let i = 0; i < out.length; i++) {
+    const l = out[i]; if (!l) continue; if (i < first[l]) first[l] = i;
+    const x = i % W; if ((x > 0 && !out[i - 1]) || (x < W - 1 && !out[i + 1]) || (i >= W && !out[i - W]) || (i < W * (H - 1) && !out[i + W])) join(i, steps - 1);
   }
-  for (let b = steps - 1; b >= 0; b--) {
-    const q = buckets[b];
-    for (let k = 0; k < q.length; k++) {
-      const p = q[k], x = p % W, l = out[p];
-      for (const n of [x > 0 ? p - 1 : -1, x < W - 1 ? p + 1 : -1, p - W, p + W]) {
-        if (n < 0 || n >= out.length || wall[n] || out[n]) continue;
-        out[n] = l;
-        const nb = Math.min(b, Math.max(0, Math.floor(dist[n])));
-        buckets[nb].push(n);
-      }
+  for (let b = steps - 1; b >= 0; b--) for (let p = head[b]; p >= 0; p = next[p]) {
+    const x = p % W, l = out[p];
+    for (let side = 0; side < 4; side++) {
+      const n = side === 0 ? (x > 0 ? p - 1 : -1) : side === 1 ? (x < W - 1 ? p + 1 : -1) : side === 2 ? p - W : p + W;
+      if (n < 0 || n >= out.length || wall[n] || out[n]) continue;
+      out[n] = l; size[l]++; if (n < first[l]) first[l] = n; join(n, b);
     }
   }
-  return { rooms: out, dist, wall, beyond };
+  // floor of every room in pixels, in the order the rooms are met from the top of the page
+  const count = new Map(Array.from(size.keys()).filter((l) => size[l]).sort((p, q) => first[p] - first[q]).map((l) => [l, size[l]]));
+  return { rooms: out, labels, count, dist, wall, beyond };
 }
 
 /** Where two floors touch with no wall between: a doorway or a wide opening. */
@@ -263,7 +307,7 @@ function findGaps(rooms, wall, W, H, mm) {
   const px = (v) => v / mm, touch = new Map();
   for (let y = 0; y < H - 1; y++) for (let x = 0; x < W - 1; x++) {
     const p = y * W + x, a = rooms[p]; if (!a) continue;
-    for (const n of [p + 1, p + W]) {
+    for (let n = p + 1, k = 0; k < 2; k++, n = p + W) {
       const b = rooms[n]; if (!b || b === a) continue;
       const key = a < b ? a + ':' + b : b + ':' + a;
       if (!touch.has(key)) touch.set(key, []);
@@ -301,15 +345,15 @@ function findGaps(rooms, wall, W, H, mm) {
 }
 
 /** Shared wall lines: every straight stretch of room edge votes for a coordinate. */
-function snapLines(rooms, ids, W, H, mm, vertical) {
+function snapLines(rooms, W, H, mm, vertical) {
   const px = (v) => v / mm, N = vertical ? W : H, M = vertical ? H : W;
   const start = new Float64Array(N + 1), stop = new Float64Array(N + 1), need = px(280);
-  const at = (n, m) => { const l = n < 0 || n >= N ? 0 : rooms[vertical ? m * W + n : n * W + m]; return ids.has(l) ? l : 0; };
+  const dn = vertical ? 1 : W, dm = vertical ? W : 1;
   for (let n = 0; n <= N; n++) {
     let run = 0, kind = 0;
     for (let m = 0; m <= M; m++) {
       let k = 0;
-      if (m < M) { const p = at(n - 1, m), q = at(n, m); if (p !== q) k = q && !p ? 1 : p && !q ? 2 : p && q ? 3 : 0; }
+      if (m < M) { const i = n * dn + m * dm, p = n > 0 ? rooms[i - dn] : 0, q = n < N ? rooms[i] : 0; if (p !== q) k = q && !p ? 1 : p && !q ? 2 : p && q ? 3 : 0; }
       if (k && k === kind) { run++; continue; }
       if (run >= need) { if (kind & 1) start[n] += run; if (kind & 2) stop[n] += run; }
       run = k ? 1 : 0; kind = k;
@@ -333,15 +377,16 @@ function snapLines(rooms, ids, W, H, mm, vertical) {
 }
 
 /** Straight-edged rooms on a shared grid of wall lines. cells[j][i] = room id or 0. */
-function squareUp(rooms, ids, W, H, mm) {
-  const xs = snapLines(rooms, ids, W, H, mm, true), ys = snapLines(rooms, ids, W, H, mm, false), cells = [];
+function squareUp(all, labels, ids, W, H, mm) {
+  const own = new Uint8Array(labels), rooms = all.slice(), tally = new Int32Array(labels); for (const l of ids) own[l] = 1; for (let i = 0; i < rooms.length; i++) if (!own[rooms[i]]) rooms[i] = 0;
+  const xs = snapLines(rooms, W, H, mm, true), ys = snapLines(rooms, W, H, mm, false), cells = [];
   for (let j = 0; j + 1 < ys.length; j++) {
     const row = [];
     for (let i = 0; i + 1 < xs.length; i++) {
-      const count = new Map(); let n = 0;
+      const met = []; let n = 0;
       const y0 = Math.round(ys[j]), y1 = Math.max(y0 + 1, Math.round(ys[j + 1])), x0 = Math.round(xs[i]), x1 = Math.max(x0 + 1, Math.round(xs[i + 1]));
-      for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { if (x >= W || y >= H) continue; n++; const l = rooms[y * W + x]; if (ids.has(l)) count.set(l, (count.get(l) || 0) + 1); }
-      let id = 0, most = 0; for (const [l, c] of count) if (c > most) { most = c; id = l; }
+      for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { if (x >= W || y >= H) continue; n++; const l = rooms[y * W + x]; if (l && !tally[l]++) met.push(l); }
+      let id = 0, most = 0; for (const l of met) { if (tally[l] > most) { most = tally[l]; id = l; } tally[l] = 0; }
       row.push(most > n * 0.5 ? id : 0);
     }
     cells.push(row);
@@ -362,17 +407,18 @@ function scoreRead(r) {
   return s;
 }
 
-function outline(g, W, H, way, mm, strict) {
-  const { wall } = wallMask(g, W, H, way, mm);
-  return { wall, seal: sealOuter(wall, g, W, H, mm, strict) };
+/** Everything a reading needs that does not depend on the doorway width. */
+function outline(wall, g, W, H, mm, strict) {
+  const seal = sealOuter(wall, g, W, H, mm, strict); let windows = 0;
+  for (const c of pieces(only(seal.sealed, 1), W, H).list) if (c && Math.max(c.x1 - c.x0, c.y1 - c.y0) * mm > 450) windows++;
+  return { wall, seal, windows, floor: floorOf(seal.wall, W, H, mm) };
 }
 
-function readOnce(g, W, H, way, sqm, mm, { wall, seal }, neck) {
-  const cut = cutRooms(seal.wall, W, H, mm, neck), outside = new Set();
+function readOnce(W, H, way, sqm, mm, { wall, seal, floor, windows }, neck) {
+  const cut = cutRooms(floor, W, H, mm, neck), outside = new Set();
   const gapsAll = findGaps(cut.rooms, cut.wall, W, H, mm);
   // one home = the floors joined by doorways, without going through the outside; keep the largest
-  const count = new Map();
-  for (const l of cut.rooms) if (l && !outside.has(l)) count.set(l, (count.get(l) || 0) + 1);
+  const { count } = cut;
   const seen = new Set(); let home = [], homeArea = 0;
   for (const s of count.keys()) {
     if (seen.has(s)) continue;
@@ -386,15 +432,17 @@ function readOnce(g, W, H, way, sqm, mm, { wall, seal }, neck) {
   }
   const ids = new Set(home);
   const rooms = home.map((l) => ({ id: l, area: count.get(l) * mm * mm }));
-  let windows = 0; { const { list } = pieces(seal.sealed.map((v) => (v === 1 ? 1 : 0)), W, H); for (const c of list) if (c && Math.max(c.x1 - c.x0, c.y1 - c.y0) * mm > 450) windows++; }
-  // the footprint with its walls gives the scale
-  const floor = new Uint8Array(W * H); let n = 0;
-  for (let i = 0; i < floor.length; i++) floor[i] = ids.has(cut.rooms[i]) ? 1 : 0;
-  const foot = close(floor, W, H, 260 / mm); for (const v of foot) n += v;
-  const r = { way: way.name, bonus: way.name === 'solid' ? 4 : way.hollow ? 0 : 1, mm, sqm, W, H, wall, seal, cut, ids, outside, rooms, gaps: gapsAll.filter((q) => (ids.has(q.a) || outside.has(q.a)) && (ids.has(q.b) || outside.has(q.b)) && (ids.has(q.a) || ids.has(q.b))), windows, foot: n };
-  r.scaleMm = n ? Math.sqrt((sqm * 0.985e6) / n) : mm;
+  const r = { way: way.name, bonus: way.name === 'solid' ? 4 : way.hollow ? 0 : 1, mm, sqm, W, H, wall, seal, cut, ids, outside, rooms, gaps: gapsAll.filter((q) => (ids.has(q.a) || outside.has(q.a)) && (ids.has(q.b) || outside.has(q.b)) && (ids.has(q.a) || ids.has(q.b))), windows };
   r.score = scoreRead(r);
   return r;
+}
+
+/** Millimetres per pixel: the footprint with its walls against the floor area. */
+function scaleOf({ cut, ids, W, H, mm, sqm }) {
+  const own = new Uint8Array(cut.labels), inside = new Uint8Array(W * H); let n = 0; for (const l of ids) own[l] = 1;
+  for (let i = 0; i < inside.length; i++) inside[i] = own[cut.rooms[i]];
+  const foot = close(inside, W, H, 260 / mm); for (let i = 0; i < foot.length; i++) n += foot[i];
+  return n ? Math.sqrt((sqm * 0.985e6) / n) : mm;
 }
 
 /** Read a plan. rgba: the picture, W x H. sqm: the flat's floor area. words: [{t,x,y}] in the same pixels. */
@@ -403,6 +451,7 @@ export function readPlan(rgba, W, H, { sqm = 90, words = [], trace = null } = {}
   // white margin so the outside surrounds the plan even when it was cropped tight
   const M = Math.round(Math.max(W, H) * 0.09), W2 = W + 2 * M, H2 = H + 2 * M, g2 = new Uint8Array(W2 * H2).fill(paperTone(g, W, H));
   for (let y = 0; y < H; y++) g2.set(g.subarray(y * W, y * W + W), (y + M) * W2 + M);
+  const seen = new Map(), wallsAt = (way, mm) => { const key = way.name + mm; if (!seen.has(key)) seen.set(key, wallMask(g2, W2, H2, way, mm).wall); return seen.get(key); };
   let best = null;
   // rooms drawn without furniture look as empty as the paper outside: a plan that makes no sense is read again, stricter
   for (const [way, strict] of WAYS.flatMap((w) => [[w, false], [w, true]])) {
@@ -411,21 +460,21 @@ export function readPlan(rgba, W, H, { sqm = 90, words = [], trace = null } = {}
     let mm = 0;
     for (let round = 0; round < 3; round++) {
       if (!mm) {
-        const m = wallMask(g2, W2, H2, way, 12000 / Math.max(W, H)).wall;
+        const m = wallsAt(way, 12000 / Math.max(W, H));
         let x0 = W2, x1 = 0, y0 = H2, y1 = 0;
         for (let y = 0; y < H2; y++) for (let x = 0; x < W2; x++) if (m[y * W2 + x]) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
         if (x1 - x0 < 60 || y1 - y0 < 60) break;
         mm = Math.sqrt((sqm * 1.32e6) / ((x1 - x0) * (y1 - y0)));
       }
-      const lines = outline(g2, W2, H2, way, mm, strict);
-      const r = readOnce(g2, W2, H2, way, sqm, mm, lines, 500);
-      const settled = r.rooms.length < 2 || Math.abs(r.scaleMm / mm - 1) < 0.06;
+      const lines = outline(wallsAt(way, mm), g2, W2, H2, mm, strict);
+      const r = readOnce(W2, H2, way, sqm, mm, lines, 500), scale = scaleOf(r);
+      const settled = r.rooms.length < 2 || Math.abs(scale / mm - 1) < 0.06;
       // doorways are drawn from 0.8 m to 1.3 m wide: keep the cut that gives the most home-like rooms
       const tries = [r];
-      if (settled && r.rooms.length > 1) for (const neck of [430, 580, 660]) tries.push(readOnce(g2, W2, H2, way, sqm, mm, lines, neck));
+      if (settled && r.rooms.length > 1) for (const neck of [430, 580, 660]) tries.push(readOnce(W2, H2, way, sqm, mm, lines, neck));
       for (const t of tries) { if (trace) trace(t); if (!best || t.score > best.score) best = t; }
       if (settled) break;
-      mm = Math.min(mm * 1.35, Math.max(mm * 0.74, r.scaleMm));
+      mm = Math.min(mm * 1.35, Math.max(mm * 0.74, scale));
     }
     if (strict && best && best.score > (best.way === 'solid' ? 13 : 17)) break;
   }
@@ -434,8 +483,8 @@ export function readPlan(rgba, W, H, { sqm = 90, words = [], trace = null } = {}
 }
 
 function finish(r, g, M, words, rgba, W0, H0) {
-  const { W, H } = r, mm = r.scaleMm;
-  const grid = squareUp(r.cut.rooms, r.ids, W, H, r.mm);
+  const { W, H } = r, mm = scaleOf(r);
+  const grid = squareUp(r.cut.rooms, r.cut.labels, r.ids, W, H, r.mm);
   const flat = { format: FORMAT, ok: true, sqm: r.sqm, way: r.way, score: +r.score.toFixed(1), mmPerPx: mm, origin: [M, M], rooms: [], openings: [], windows: [] };
   const X = grid.xs.map((v) => Math.round((v - M) * mm)), Y = grid.ys.map((v) => Math.round((v - M) * mm));
   const byId = new Map();
@@ -509,7 +558,7 @@ export function edgesOf(rects) {
 
 /** The front door: a short gap in the outer wall that is not a window. */
 function readFrontDoor(flat, r, M, mm) {
-  const { W, H } = r, { lab, list } = pieces(r.seal.sealed.map((v) => (v === 2 ? 1 : 0)), W, H); void lab;
+  const { W, H } = r, { list } = pieces(only(r.seal.sealed, 2), W, H);
   let best = null;
   for (const c of list) {
     if (!c) continue;
