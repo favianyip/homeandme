@@ -462,8 +462,9 @@ function finish(r, g, M, words, rgba, W0, H0) {
   readFrontDoor(flat, r, M, mm);
   readWindows(flat, r, g, M, mm);
   readThickness(flat, r, M, mm);
-  splitByFloor(flat, colour, M, mm);
-  nameRooms(flat, words, mm);
+  const wet = tiledFloors(flat, colour, M, mm);
+  if (!wet.size) splitByFloor(flat, colour, M, mm);
+  nameRooms(flat, words, mm, wet);
   return flat;
 }
 
@@ -518,7 +519,8 @@ function readFrontDoor(flat, r, M, mm) {
     const cx = ((c.x0 + c.x1) / 2 - M) * mm, cy = ((c.y0 + c.y1) / 2 - M) * mm;
     for (const side of [-1, 1]) for (const o of [200, 350, 500]) {
       const room = roomAt(flat, dir === 'x' ? cx : cx + side * o, dir === 'x' ? cy + side * o : cy);
-      if (room && (!best || room.area > best.room.area)) best = { room, dir, cx, cy, len };
+      // the main door goes through the full depth of the outer wall; a window or a meter cupboard sits in part of it
+      const deep = Math.min(w, h), s = (deep > 480 ? 0.3 : Math.min(deep, 420) / 420) + (room ? room.area / 60 : 0); if (room && (!best || s > best.s)) best = { s, room, dir, cx, cy, len };
     }
   }
   if (best && !flat.openings.some((o) => o.a === 'out' || o.b === 'out')) flat.openings.push({ a: 'out', b: best.room.id, dir: best.dir, at: Math.round(best.dir === 'x' ? best.cy : best.cx), from: Math.round((best.dir === 'x' ? best.cx : best.cy) - best.len / 2), to: Math.round((best.dir === 'x' ? best.cx : best.cy) + best.len / 2) });
@@ -642,6 +644,26 @@ function splitByFloor(flat, colour, M, mm) {
   }
 }
 
+/** Coloured plans paint tiled floors (kitchen, bathroom, shelter) a cooler grey than the living room and bedrooms. Returns which
+ *  rooms are tiled, by room id, after cutting rooms that hold both kinds of floor. Empty when the plan does not show the difference. */
+function tiledFloors(flat, colour, M, mm) {
+  const warmth = (rects) => { const l = []; for (const q of rects) for (let x = q[0] + 60; x < q[2] - 40; x += 70) for (let y = q[1] + 60; y < q[3] - 40; y += 70) { const c = colour(x / mm + M, y / mm + M); if (c && Math.min(...c) > 60 && Math.min(...c) < 244) l.push(c[0] - c[2]); } return l.sort((a, b) => a - b); };
+  const wet = new Map(), middles = flat.rooms.map((q) => warmth(q.rects)).filter((l) => l.length > 20).map((l) => l[l.length >> 1]).sort((a, b) => a - b);
+  const i = middles.findIndex((v, k) => k && v - middles[k - 1] >= 6); if (i < 1 || middles[i] < 18) return wet;
+  const line = (middles[i - 1] + middles[i]) / 2, cool = (rects) => { const l = warmth(rects); return l.length > 12 ? l.filter((v) => v < line).length / l.length : 0.5; };
+  for (let k = 0; k < flat.rooms.length; k++) { // rooms cut off here are looked at again in their turn
+    const room = flat.rooms[k], all = cool(room.rects); if (room.area < 2.6 || all < 0.15 || all > 0.9) continue; let best = null;
+    for (const cut of cutsOf(room.rects)) {
+      const len = cut.to - cut.from; if (len < 700 || len > 5200) continue; const parts = splitRects(room.rects, cut); if (!parts) continue;
+      const [a, b] = parts.map(cool), areas = parts.map(areaOf), tiled = a > b ? 0 : 1; if (Math.max(a, b) < 0.7 || Math.min(a, b) > 0.35 || areas[tiled] < 1.6 || areas[1 - tiled] < 1) continue;
+      const s = Math.abs(a - b) - len / 40000; if (!best || s > best.s) best = { s, cut, parts };
+    }
+    if (best) applySplit(flat, room, best.parts, best.cut);
+  }
+  for (const q of flat.rooms) wet.set(q.id, cool(q.rects) > 0.5);
+  return wet;
+}
+
 /* ---------- names ---------- */
 
 export const KINDS = {
@@ -665,16 +687,22 @@ export function clearWidth(rects) {
   return best;
 }
 
-/** Name every room: printed words first, then size, doors, windows, wall thickness and the flat type. */
-export function nameRooms(flat, words = [], mm = flat.mmPerPx) {
+const TILED = ['kitchen', 'bath', 'shelter', 'yard'], LIVED = ['living', 'main', 'bedroom', 'study', 'hall'];
+
+/** Name every room: printed words first, then floor colour, size, doors, windows, wall thickness and the flat type.
+ *  wet: which rooms have a tiled floor, by room id, where the plan shows it (tiledFloors). */
+export function nameRooms(flat, words = [], mm = flat.mmPerPx, wet = new Map()) {
+  const can = (q, kind) => !wet.has(q.id) || !(wet.get(q.id) ? LIVED : TILED).includes(kind);
   // where one space carries two names the more certain one wins: an open kitchen is cut off its living room further down
   const rank = ['main', 'shelter', 'living', 'bedroom', 'bath', 'kitchen', 'yard', 'balcony', 'store'];
   const said = new Map(), stoves = words.filter((w) => /KITCHEN/i.test(w.t)).map((w) => [w.x * mm, w.y * mm]);
   for (const w of words) {
     const hit = WORDS.find(([, re]) => re.test(w.t)); if (!hit) continue;
-    const room = roomAt(flat, w.x * mm, w.y * mm); if (!room || hit[0] === 'study') continue;
+    const room = roomAt(flat, w.x * mm, w.y * mm); if (!room || hit[0] === 'study' || !can(room, hit[0])) continue;
     const old = said.get(room.id); if (!old || rank.indexOf(hit[0]) < rank.indexOf(old)) said.set(room.id, hit[0]);
   }
+  // brochures leave stray words under the picture: an entrance is not a second living room
+  if (wet.size && [...said.values()].filter((k) => k === 'living').length > 1) for (const q of flat.rooms) if (said.get(q.id) === 'living' && q.area < 5) said.delete(q.id);
   for (const room of flat.rooms) if (said.has(room.id)) room.kind = said.get(room.id);
   const doors = (q) => flat.openings.filter((o) => o.a === q.id || o.b === q.id), other = (o, q) => (o.a === q.id ? o.b : o.a);
   const light = (q) => flat.windows.filter((w) => w.room === q.id).reduce((t, w) => t + w.to - w.from, 0);
@@ -683,11 +711,11 @@ export function nameRooms(flat, words = [], mm = flat.mmPerPx) {
   // living: the room most others open into, and the front door
   if (!has('living')) {
     const pull = (q) => q.area + next(q).length * 3 + (doors(q).some((o) => other(o, q) === 'out') ? 6 : 0);
-    const q = todo().sort((a, b) => pull(b) - pull(a))[0]; if (q) q.kind = 'living';
+    const list = todo().sort((a, b) => pull(b) - pull(a)), q = list.find((z) => can(z, 'living') && (!wet.size || z.area >= 7)) || list[0]; if (q) q.kind = 'living';
   }
   const living = of('living')[0] || flat.rooms[0];
-  // shelter: small, dark, thick walls all round
-  if (!has('shelter')) { const q = todo().filter((z) => z.area > 1.2 && z.area < 4.6 && light(z) < 300 && z.thick > 0.55 && !next(z).some((n) => n.kind === 'main')).sort((a, b) => b.thick - a.thick)[0]; if (q) q.kind = 'shelter'; }
+  // shelter: small, dark, thick walls all round; in the smallest flats it is always smaller than the bathroom
+  if (!has('shelter')) { const q = todo().filter((z) => z.area > 1.2 && z.area < 4.6 && light(z) < 300 && (wet.get(z.id) || z.thick > 0.55) && can(z, 'shelter') && !next(z).some((n) => n.kind === 'main')).sort((a, b) => (wet.size && flat.sqm < 52 ? a.area - b.area : (b.thick || 0.6) - (a.thick || 0.6)))[0]; if (q) q.kind = 'shelter'; }
   // the smallest flats: one long room behind a sliding partition, with a window for each half
   if (flat.sqm < 52 && living && living.area > 14 && flat.windows.filter((w) => w.room === living.id).length > 1) {
     const half = splitOff(flat, living, 'bedroom', (part, rest) => part.area >= 6 && part.area < 15 && clearWidth(part.rects) > 2300 && lit(flat, living, part.rects) && lit(flat, living, rest.rects));
@@ -695,20 +723,20 @@ export function nameRooms(flat, words = [], mm = flat.mmPerPx) {
     if (half && shelter) { const far = (q) => { const a = boxOf(q.rects), b = boxOf(shelter.rects); return Math.hypot(a[0] + a[2] - b[0] - b[2], a[1] + a[3] - b[1] - b[3]); }; if (far(living) > far(half)) { half.kind = 'living'; living.kind = 'bedroom'; } }
   }
   // bedrooms: a window and room for a bed; as many as the flat type has
-  const beds = todo().filter((q) => q.area >= 5.6 && clearWidth(q.rects) >= 2050 && light(q) > 700), want = bedroomsFor(flat.sqm) - of('main').length - of('bedroom').length;
+  const beds = todo().filter((q) => can(q, 'bedroom') && q.area >= 5.6 && clearWidth(q.rects) >= 2050 && light(q) > 700), want = bedroomsFor(flat.sqm) - of('main').length - of('bedroom').length;
   const likeKitchen = (q) => doors(q).reduce((s, o) => s + (o.to - o.from > 1250 ? 2 : 0), 0) + (next(q).includes(living) ? 0.5 : 0) + (next(q).some((n) => n.area < 4.8 && !n.kind && light(n) > 700) ? 1 : 0) + Math.max(0, 9 - q.area) * 0.35 + (next(q).some((n) => n.kind === 'shelter') ? 1 : 0);
   beds.sort((a, b) => likeKitchen(a) - likeKitchen(b));
   const chosen = beds.slice(0, Math.max(0, want));
   for (const q of chosen) q.kind = 'bedroom';
   if (!has('kitchen')) {
-    const spare = beds.slice(Math.max(0, want));
+    const spare = beds.slice(Math.max(0, want)).filter((q) => can(q, 'kitchen'));
     if (spare.length) spare[spare.length - 1].kind = 'kitchen';
     else {
-      const q = todo().filter((z) => z.area >= 4 && (light(z) > 500 || doors(z).some((o) => o.to - o.from > 1250)) && (flat.sqm < 52 ? z.kind !== 'living' : next(z).includes(living))).sort((a, b) => likeKitchen(b) + b.area - likeKitchen(a) - a.area)[0];
+      const q = todo().filter((z) => can(z, 'kitchen') && z.area >= 4 && (light(z) > 500 || doors(z).some((o) => o.to - o.from > 1250)) && (flat.sqm < 52 ? z.kind !== 'living' : next(z).includes(living))).sort((a, b) => likeKitchen(b) + b.area - likeKitchen(a) - a.area)[0];
       if (q && (todo().length > 1 || doors(q).some((o) => o.to - o.from > 1250))) q.kind = 'kitchen';
     }
   }
-  if (!has('kitchen')) splitOff(flat, living, 'kitchen', (part) => part.area >= 4.5 && part.area <= 15, stoves);
+  if (!has('kitchen') && !wet.size) splitOff(flat, living, 'kitchen', (part) => part.area >= 4.5 && part.area <= 15, stoves);
   if (!has('bedroom') && !has('main') && living) splitOff(flat, living, 'bedroom', (part, rest) => part.area >= 7 && part.area < 15 && clearWidth(part.rects) > 2300 && lit(flat, living, part.rects) && lit(flat, living, rest.rects));
   for (const q of beds) if (!q.kind) q.kind = 'bedroom';
   if (!has('main') && has('bedroom')) {
@@ -718,14 +746,25 @@ export function nameRooms(flat, words = [], mm = flat.mmPerPx) {
   const kitchen = of('kitchen')[0];
   for (const q of todo()) {
     const n = next(q);
+    if (wet.get(q.id) === false) { q.kind = n.length > 1 || doors(q).some((o) => other(o, q) === 'out') || q.area < 2.2 ? 'hall' : 'study'; continue; }
     if (kitchen && n.length && n.every((z) => z === kitchen)) q.kind = 'yard';
+    else if (wet.get(q.id)) q.kind = q.area < 1.5 ? 'store' : 'bath';
     else if (n.length > 1 && (n.length > 2 || q.area < 2.2)) q.kind = 'hall';
     else if (q.area > 6.8) q.kind = 'study';
     else q.kind = q.area < 1.5 ? 'store' : 'bath';
   }
   // a home needs a bathroom: the spare small room with a window but no wet neighbour is a study nook
   const baths = of('bath'), limit = flat.sqm < 52 ? 1 : 2;
-  if (baths.length > limit) baths.sort((a, b) => (b.thick || 0) - (a.thick || 0)).slice(limit).forEach((q) => { if (light(q) > 500 && !next(q).some((n) => n.kind === 'main')) q.kind = 'study'; });
+  if (baths.length > limit) baths.sort((a, b) => (b.thick || 0) - (a.thick || 0)).slice(limit).forEach((q) => { if (light(q) > 500 && can(q, 'study') && !next(q).some((n) => n.kind === 'main')) q.kind = 'study'; });
+  // two pieces of hallway with nothing between them are one
+  for (const a of of('hall')) for (const b of of('hall')) {
+    if (a === b || !flat.rooms.includes(a) || !flat.rooms.includes(b)) continue;
+    if (!edgesOf(a.rects).some((e) => edgesOf(b.rects).some((f) => e.dir === f.dir && e.out !== f.out && Math.abs(e.at - f.at) < 3 && Math.min(e.to, f.to) - Math.max(e.from, f.from) > 600))) continue;
+    a.rects = [...a.rects, ...b.rects]; a.area = +(a.area + b.area).toFixed(2); flat.rooms = flat.rooms.filter((q) => q !== b); flat.openings = flat.openings.filter((q) => ![q.a, q.b].every((id) => id === a.id || id === b.id));
+    for (const q of flat.openings) { if (q.a === b.id) q.a = a.id; if (q.b === b.id) q.b = a.id; } for (const w of flat.windows) if (w.room === b.id) w.room = a.id;
+  }
+  // a shelter that was cut off a room by its floor has a door, not an open side
+  for (const q of of('shelter')) for (const o of doors(q)) if (o.wide) { const m = (o.from + o.to) / 2, w = Math.min(400, (o.to - o.from) / 2); o.from = m - w; o.to = m + w; o.wide = false; }
   return flat;
 }
 
