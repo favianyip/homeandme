@@ -58,7 +58,7 @@ test('customers can correct what was read', () => {
 test('every design on the site has its 3D finishes, and no others exist', () => { assert.deepEqual(Object.keys(LOOKS).sort(), [...J.STYLES.map((s) => s.id)].sort()); });
 
 test('the page is honest, and the plan stays on the device', () => {
-  const page = read('journey/instant.html'); assert.match(page, /No person has checked it/); assert.match(page, /It is not uploaded/); assert.match(page, /sizes come from your plan and are approximate/);
+  const page = read('journey/instant.html'); assert.match(page, /No person has checked it/); assert.match(page, /class="stage__mark">Instant design, not checked by a person</); assert.match(read('journey/instant/app.js'), /marked\(await S\.view\.picture/); assert.match(page, /It is not uploaded/); assert.match(page, /sizes come from your plan and are approximate/);
   for (const f of OWN) { const js = read('journey/instant/' + f); assert.doesNotMatch(js, /\bfetch\(|XMLHttpRequest|sendBeacon|WebSocket|https?:\/\/(?!www\.w3\.org)/, f); }
 });
 test('everything the page loads is on the public list', () => {

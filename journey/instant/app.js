@@ -108,9 +108,14 @@ function choices() {
   $('themes').replaceChildren(...J.THEMES.map((t, i) => { const l = document.createElement('label'), r = document.createElement('input'); l.className = 'chip'; r.type = 'radio'; r.name = 'theme'; r.value = i + 1; r.onchange = () => { S.theme = i + 1; restyle(); }; l.append(r, t.n); return l; }));
   $('kind').replaceChildren(...Object.entries(KINDS).map(([k, n]) => new Option(n, k)));
 }
+/** A saved picture travels on its own, so it carries the same words as the page. */
+async function marked(blob) {
+  const image = await createImageBitmap(blob), c = document.createElement('canvas'), g = c.getContext('2d'), words = 'Home & Me instant design, not checked by a person. Sizes are approximate.'; c.width = image.width; c.height = image.height; g.drawImage(image, 0, 0);
+  g.font = '500 24px "Hanken Grotesk", system-ui, sans-serif'; g.fillStyle = 'rgba(28, 20, 14, 0.72)'; g.fillRect(0, c.height - 56, c.width, 56); g.fillStyle = '#fff'; g.textBaseline = 'middle'; g.fillText(words, 24, c.height - 28); return new Promise((ok) => c.toBlob(ok, 'image/jpeg', 0.92));
+}
 async function save() {
   const b = $('save'); b.disabled = true; b.textContent = 'Making your picture'; await paint();
-  try { const blob = await S.view.picture(1920, 1200), a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `home-and-me-${S.look}-theme-${S.theme}.jpg`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); } finally { b.disabled = false; b.textContent = 'Save this picture'; }
+  try { const blob = await marked(await S.view.picture(1920, 1200)), a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `home-and-me-${S.look}-theme-${S.theme}.jpg`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); } finally { b.disabled = false; b.textContent = 'Save this picture'; }
 }
 /** Carry the choice into the usual request. A PDF plan goes along; nothing is sent until the customer taps Send there. */
 async function send() {
