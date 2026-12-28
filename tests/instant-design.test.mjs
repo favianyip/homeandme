@@ -11,7 +11,7 @@ import { LOOKS } from '../journey/instant/looks.js';
 import { sampleFlat } from '../journey/instant/sample.js';
 
 const read = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
-const OWN = ['app.js', 'edit.js', 'finishes.js', 'layout.js', 'looks.js', 'model.js', 'pages.js', 'read-plan.js', 'reader.js', 'sample.js', 'view.js'];
+const OWN = ['app.js', 'doorways.js', 'edit.js', 'finishes.js', 'layout.js', 'looks.js', 'model.js', 'names.js', 'pages.js', 'read-plan.js', 'reader.js', 'sample.js', 'view.js'];
 const site = { window: {} }; site.window.window = site.window; vm.runInNewContext(read('journey/products.js'), { window: site.window, document: undefined });
 const J = site.window.HNM_JOURNEY;
 
