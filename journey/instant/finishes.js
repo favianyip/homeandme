@@ -21,21 +21,27 @@ export const blend = (a, b, t) => { const p = rgb(a), q = rgb(b); return '#' + p
 export const lightness = (hex) => { const [r, g, b] = rgb(hex); return (0.3 * r + 0.59 * g + 0.11 * b) / 255; };
 
 function sheet(size) { const c = document.createElement('canvas'); c.width = c.height = size; return [c, c.getContext('2d', { willReadFrequently: true })]; }
-/** Multiply every dot by shade(u, v). */
-function grade(ctx, S, shade) {
-  const im = ctx.getImageData(0, 0, S, S), d = im.data;
-  for (let y = 0, p = 0; y < S; y++) for (let x = 0; x < S; x++, p += 4) { const k = shade(x / S, y / S); d[p] *= k; d[p + 1] *= k; d[p + 2] *= k; }
+/** The light and dark of each pattern. It does not depend on the colour, so it is worked out once and kept. */
+const shades = new Map();
+function shadeOf(name, S, make) {
+  if (!shades.has(name)) { const shade = make(), k = new Float32Array(S * S); for (let y = 0, i = 0; y < S; y++) for (let x = 0; x < S; x++, i++) k[i] = shade(x / S, y / S); shades.set(name, k); }
+  return shades.get(name);
+}
+/** Multiply every dot by its shade. make() gives the shade(u, v) of the named pattern. */
+function grade(ctx, S, name, make) {
+  const k = shadeOf(name, S, make), im = ctx.getImageData(0, 0, S, S), d = im.data;
+  for (let i = 0, p = 0; i < k.length; i++, p += 4) { d[p] *= k[i]; d[p + 1] *= k[i]; d[p + 2] *= k[i]; }
   ctx.putImageData(im, 0, 0);
 }
 /** Wood grain along v: long thin streaks. */
 function grain(seed) { const a = noise(90, 3, seed), b = noise(26, 2, seed + 1), c = noise(240, 8, seed + 2), w = noise(3, 3, seed + 3); return (u, v) => 1 + 0.05 * a(u + 0.012 * w(u, v), v) + 0.06 * b(u + 0.03 * w(u, v), v) + 0.035 * c(u, v); }
 
 const DRAW = {
-  wood(ctx, S, hex) { ctx.fillStyle = hex; ctx.fillRect(0, 0, S, S); grade(ctx, S, grain(5)); return 1.1; },
+  wood(ctx, S, hex) { ctx.fillStyle = hex; ctx.fillRect(0, 0, S, S); grade(ctx, S, 'wood', () => grain(5)); return 1.1; },
   plank(ctx, S, hex) {
-    const c = rgb(hex), n = 8, w = S / n, r = dice(9), g = grain(11), tone = [];
+    const c = rgb(hex), n = 8, w = S / n, r = dice(9), tone = [];
     for (let i = 0; i < n; i++) { const cut = r() * S; for (const k of [0, 1]) { ctx.fillStyle = css(c, 0.9 + r() * 0.17); ctx.fillRect(i * w, k ? 0 : cut, w, k ? cut : S - cut); } tone.push(cut); }
-    grade(ctx, S, g);
+    grade(ctx, S, 'plank', () => grain(11));
     ctx.fillStyle = css(c, 0.55); for (let i = 0; i < n; i++) { ctx.fillRect(i * w, 0, 1.5, S); ctx.fillRect(i * w, tone[i], w, 1.5); ctx.fillRect(i * w, 0, w, 1.5); }
     return 1.5;
   },
@@ -49,14 +55,14 @@ const DRAW = {
     return 1.2;
   },
   tile(ctx, S, hex) {
-    const c = rgb(hex), r = dice(3), f = cloud(4, 8); for (const x of [0, 1]) for (const y of [0, 1]) { ctx.fillStyle = css(c, 0.97 + r() * 0.05); ctx.fillRect(x * S / 2, y * S / 2, S / 2, S / 2); }
-    grade(ctx, S, (u, v) => 1 + 0.025 * f(u, v)); ctx.fillStyle = css(c, 0.8); for (const k of [0, 1]) { ctx.fillRect(k * S / 2, 0, 2, S); ctx.fillRect(0, k * S / 2, S, 2); } return 1.2;
+    const c = rgb(hex), r = dice(3); for (const x of [0, 1]) for (const y of [0, 1]) { ctx.fillStyle = css(c, 0.97 + r() * 0.05); ctx.fillRect(x * S / 2, y * S / 2, S / 2, S / 2); }
+    grade(ctx, S, 'tile', () => { const f = cloud(4, 8); return (u, v) => 1 + 0.025 * f(u, v); }); ctx.fillStyle = css(c, 0.8); for (const k of [0, 1]) { ctx.fillRect(k * S / 2, 0, 2, S); ctx.fillRect(0, k * S / 2, S, 2); } return 1.2;
   },
-  screed(ctx, S, hex) { const a = cloud(3, 21), b = cloud(14, 27); ctx.fillStyle = hex; ctx.fillRect(0, 0, S, S); grade(ctx, S, (u, v) => 1 + 0.07 * a(u, v) + 0.03 * b(u, v)); return 3; },
-  stone(ctx, S, hex) { const a = cloud(5, 31), b = noise(170, 170, 33); ctx.fillStyle = hex; ctx.fillRect(0, 0, S, S); grade(ctx, S, (u, v) => 1 + 0.035 * a(u, v) + 0.03 * b(u, v)); return 1.4; },
+  screed(ctx, S, hex) { ctx.fillStyle = hex; ctx.fillRect(0, 0, S, S); grade(ctx, S, 'screed', () => { const a = cloud(3, 21), b = cloud(14, 27); return (u, v) => 1 + 0.07 * a(u, v) + 0.03 * b(u, v); }); return 3; },
+  stone(ctx, S, hex) { ctx.fillStyle = hex; ctx.fillRect(0, 0, S, S); grade(ctx, S, 'stone', () => { const a = cloud(5, 31), b = noise(170, 170, 33); return (u, v) => 1 + 0.035 * a(u, v) + 0.03 * b(u, v); }); return 1.4; },
   marble(ctx, S, hex) {
-    const a = cloud(2, 41), b = cloud(3, 47), c = cloud(4, 53), dark = lightness(hex) < 0.4; ctx.fillStyle = hex; ctx.fillRect(0, 0, S, S);
-    grade(ctx, S, (u, v) => { const vein = (f, k) => Math.max(0, 1 - Math.abs(f(u + 0.09 * c(u, v), v + 0.09 * b(u, v))) * k); const t = 0.2 * vein(a, 26) ** 2 + 0.1 * vein(b, 34) ** 2; return (1 + 0.035 * c(u, v)) * (dark ? 1 + 3 * t : 1 - t); }); return 2.4;
+    const dark = lightness(hex) < 0.4; ctx.fillStyle = hex; ctx.fillRect(0, 0, S, S);
+    grade(ctx, S, dark ? 'dark marble' : 'marble', () => { const a = cloud(2, 41), b = cloud(3, 47), c = cloud(4, 53); return (u, v) => { const vein = (f, k) => Math.max(0, 1 - Math.abs(f(u + 0.09 * c(u, v), v + 0.09 * b(u, v))) * k); const t = 0.2 * vein(a, 26) ** 2 + 0.1 * vein(b, 34) ** 2; return (1 + 0.035 * c(u, v)) * (dark ? 1 + 3 * t : 1 - t); }; }); return 2.4;
   },
   terrazzo(ctx, S, hex) {
     const r = dice(61), c = rgb(hex), set = ['#b8794f', '#7f8f86', '#d9b98a', '#f7f3ea', '#8a7f78', '#c9a08e']; ctx.fillStyle = hex; ctx.fillRect(0, 0, S, S);
@@ -72,8 +78,8 @@ const DRAW = {
     }
     return 0.8;
   },
-  cloth(ctx, S, hex) { const a = noise(S / 4, S / 4, 71), b = cloud(4, 73); ctx.fillStyle = hex; ctx.fillRect(0, 0, S, S); grade(ctx, S, (u, v) => { const i = Math.floor(u * S / 4), j = Math.floor(v * S / 4); return 1 + ((i + j) % 2 ? 0.05 : -0.05) + 0.07 * a(u, v) + 0.03 * b(u, v); }); return 0.7; },
-  carpet(ctx, S, hex) { const a = noise(170, 170, 81), b = cloud(6, 83); ctx.fillStyle = hex; ctx.fillRect(0, 0, S, S); grade(ctx, S, (u, v) => 1 + 0.16 * a(u, v) + 0.05 * b(u, v)); return 0.9; },
+  cloth(ctx, S, hex) { ctx.fillStyle = hex; ctx.fillRect(0, 0, S, S); grade(ctx, S, 'cloth', () => { const a = noise(S / 4, S / 4, 71), b = cloud(4, 73); return (u, v) => { const i = Math.floor(u * S / 4), j = Math.floor(v * S / 4); return 1 + ((i + j) % 2 ? 0.05 : -0.05) + 0.07 * a(u, v) + 0.03 * b(u, v); }; }); return 0.7; },
+  carpet(ctx, S, hex) { ctx.fillStyle = hex; ctx.fillRect(0, 0, S, S); grade(ctx, S, 'carpet', () => { const a = noise(170, 170, 81), b = cloud(6, 83); return (u, v) => 1 + 0.16 * a(u, v) + 0.05 * b(u, v); }); return 0.9; },
 };
 
 const SHINE = { wood: 0.55, plank: 0.5, herring: 0.45, tile: 0.32, screed: 0.6, stone: 0.4, marble: 0.16, terrazzo: 0.25, encaustic: 0.5, cloth: 0.95, carpet: 1 };
