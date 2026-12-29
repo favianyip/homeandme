@@ -227,6 +227,15 @@ function arrange(R, theme, pairs) {
     R.items = []; R.level = level; if (pair) seat(R, theme, pair, extras); if (!R.open()) return false;
     if (n && !dining(R, theme, pair, n)) return false; if (pair && !extras) sides(R, theme, pair); return true;
   };
+  if (theme === 4 && most >= 4) { // the slim TV goes where the table fits on a side wall, with shelves and a desk beside the screen if possible
+    let best = null, tries = 0; const has = (k) => (R.items.some((i) => i.type === k) ? 1 : 0);
+    for (const p of others) {
+      if (p.alone || tries > 30 || (best && p.sc + 6 <= best.sc)) continue;
+      R.items = []; R.level = CLEAR; seat(R, theme, p, false); if (!R.open()) continue; tries += 1; if (!sideTable(R)) continue;
+      beside(R); const sc = p.sc + 4 * has('library') + 2 * has('desk'); if (!best || sc > best.sc) best = { sc, p };
+    }
+    if (best) { R.items = []; seat(R, theme, best.p, false); sideTable(R); sides(R, theme, best.p); return true; }
+  }
   // start from the best seating that leaves floor for a table, and the largest table that goes with it
   let first = pairs[0] || null; for (const p of [first, ...others.slice(1).filter((p) => p.alone === first.alone)]) { fit = sizes.find((n) => attempt(p, n, true, 0)) || 0; if (fit) { first = p; break; } }
   const slides = first ? pairs.filter((p) => p.wide === first.wide && p.far === first.far && p.t.edge === first.t.edge).map((p) => [Math.hypot(p.t.x - first.t.x, p.t.y - first.t.y), p]).filter(([d]) => d <= 1000).sort((a, b) => a[0] - b[0]).filter(([d], i, l) => !i || Math.floor(d / 100) > Math.floor(l[i - 1][0] / 100)).map(([, p]) => p) : [null];
@@ -285,6 +294,20 @@ function dining(R, theme, pair, n) {
   const hit = list.sort((a, b) => b[0] - a[0]).find(([, p]) => R.open([rectOf(p), ...seats(p).map(([, q]) => rectOf(q))])); if (!hit) return false;
   const t = R.add('dining', hit[1], { h: 750, seats: Math.max(2, n), round: n <= 2 || (theme === 2 && n === 4) }); for (const c of seats(t)) R.add(...c);
   R.add('pendant', { x: t.x, y: t.y, w: theme === 2 ? 700 : n === 6 ? 1100 : 450, d: 300, turn: t.turn }, { h: 300, z: 1550, flat: true, long: n === 6 && theme !== 2 }); return true;
+}
+
+/** Layout 4: the long side of the table against a wall beside the seating, two chairs before it and one at each end. */
+function sideTable(R) {
+  const tv = R.items.find((i) => i.type === 'tv'), quiet = watching(R.items), work = R.items.filter((i) => ['counter', 'fridge', 'washer'].includes(i.type)).map((i) => rectOf({ ...i, ...rel(i, 0, 350), d: i.d + 700 }));
+  for (const len of [1500, 1300]) {
+    const seats = (t) => [[-len / 4, 480, 180], [len / 4, 480, 180], [-len / 2 - 200, 0, 90], [len / 2 + 200, 0, 270]].map(([right, fwd, face]) => ({ ...rel(t, right, fwd), w: 460, d: 500, turn: (t.turn + face) % 360 }));
+    const t = R.best(len, 750, { step: 100, with: (p) => seats(p).map(rectOf), fits: (p) => [p, ...seats(p)].every((q) => { const r = rectOf(q); return R.free(r) && !(quiet && meet(r, quiet)) && !work.some((k) => meet(r, k)); }) },
+      (p) => (p.window || R.isOpen(p.edge, p.from, p.to) || p.turn % 180 === tv.turn % 180 ? -1e9 : -1500 * R.used('dining', p) - Math.hypot(tv.x - p.x, tv.y - p.y) / 10));
+    if (!t) continue;
+    R.add('dining', t, { h: 750, seats: 4, wall: true }); for (const c of seats(t)) R.add('chair', c, { h: 800 });
+    R.add('pendant', { ...rel(t, 0, 0), w: 450, d: 300, turn: t.turn }, { h: 300, z: 1550, flat: true }); return true;
+  }
+  return false;
 }
 
 /** Layout 3: a fixed bench along a wall, the table before it and chairs on the other side. */

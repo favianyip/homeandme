@@ -67,3 +67,9 @@ test('a double bed outside the main bedroom can be reached from both sides', () 
   for (const theme of THEMES) { const flat = sampleFlat(), items = furnish(flat, theme); for (const b of items.filter((i) => i.type === 'bed' && i.double && flat.rooms.find((r) => r.id === i.room).kind === 'bedroom')) {
     const r = flat.rooms.find((q) => q.id === b.room).rects, q = rectOf(b), along = b.turn % 180 === 0 ? [q[0] - Math.min(...r.map((k) => k[0])), Math.max(...r.map((k) => k[2])) - q[2]] : [q[1] - Math.min(...r.map((k) => k[1])), Math.max(...r.map((k) => k[3])) - q[3]]; assert.ok(Math.min(...along) >= 499, `theme ${theme}: ${along}`); } }
 });
+test('layout 4 puts the long side of the table against a side wall, not on the TV wall, where the room allows it', () => {
+  const flat = sampleFlat(), items = furnish(flat, 4), tv = items.find((i) => i.type === 'tv'), table = items.find((i) => i.type === 'dining');
+  assert.ok(table.wall, 'the table stands against a wall'); assert.notEqual(table.turn % 180, tv.turn % 180);
+  const q = rectOf(table), rects = flat.rooms.find((r) => r.id === table.room).rects, at = { 0: [q[1], 1], 90: [q[0], 0], 180: [q[3], 3], 270: [q[2], 2] }[table.turn];
+  assert.ok(rects.some((k) => Math.abs(k[at[1]] - at[0]) < 5), 'its back touches the wall');
+});
