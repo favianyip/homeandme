@@ -54,3 +54,16 @@ test('customers are told in plain words when a way is narrow or something was le
 test('the walkway code is public and sends nothing', () => {
   assert.ok(readFileSync(new URL('../deploy/public-pages.txt', import.meta.url), 'utf8').includes('journey/instant/walkways.js\n')); assert.doesNotMatch(readFileSync(new URL('../journey/instant/walkways.js', import.meta.url), 'utf8'), /\bfetch\(|XMLHttpRequest|sendBeacon|WebSocket|https?:/);
 });
+/* 29 Dec 2026: the four themes are four different layouts of one flat. */
+test('the four themes put the TV, sofa and table in different places, and the kitchen pipes stay', () => {
+  const near = (a, b) => a && b && a.turn === b.turn && Math.hypot(a.x - b.x, a.y - b.y) < 400;
+  for (const [make, least] of [[sampleFlat, 2], [smallFlat, 1]]) { // a 3 m wide living room has only two walls for a TV
+    const all = THEMES.map((theme) => { const items = furnish(make(), theme); return { items, of: (type) => items.find((i) => i.type === type) }; });
+    for (let a = 0; a < 4; a++) for (let b = a + 1; b < 4; b++) assert.ok(['tv', 'sofa', 'dining'].filter((t) => !(near(all[a].of(t), all[b].of(t)) || (!all[a].of(t) && !all[b].of(t)))).length >= least, `themes ${a + 1} and ${b + 1} look alike`);
+    for (const p of all) assert.deepEqual(p.items.filter((i) => i.type === 'counter' || i.type === 'wc').map((i) => [i.x, i.y, i.turn]), all[0].items.filter((i) => i.type === 'counter' || i.type === 'wc').map((i) => [i.x, i.y, i.turn]), 'sink, hob and toilet stay in place');
+  }
+});
+test('a double bed outside the main bedroom can be reached from both sides', () => {
+  for (const theme of THEMES) { const flat = sampleFlat(), items = furnish(flat, theme); for (const b of items.filter((i) => i.type === 'bed' && i.double && flat.rooms.find((r) => r.id === i.room).kind === 'bedroom')) {
+    const r = flat.rooms.find((q) => q.id === b.room).rects, q = rectOf(b), along = b.turn % 180 === 0 ? [q[0] - Math.min(...r.map((k) => k[0])), Math.max(...r.map((k) => k[2])) - q[2]] : [q[1] - Math.min(...r.map((k) => k[1])), Math.max(...r.map((k) => k[3])) - q[3]]; assert.ok(Math.min(...along) >= 499, `theme ${theme}: ${along}`); } }
+});
