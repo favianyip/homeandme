@@ -23,7 +23,7 @@ test('the public pages are exactly the new home, the journey, the five guides, C
     'guides/concept-visualisation-limitations.html', 'guides/floor-plan-concept-visualisation.html',
     'guides/hdb-bto-layout-planning.html', 'guides/hdb-resale-layout-planning.html',
     'guides/how-to-read-hdb-floor-plan.html', 'index.html',
-    'journey/check.html', 'journey/preparing.html', 'journey/result.html', 'journey/sent.html', 'journey/style.html',
+    'journey/check.html', 'journey/instant.html', 'journey/preparing.html', 'journey/result.html', 'journey/sent.html', 'journey/style.html',
     'journey/themes.html', 'journey/upload.html',
   ]);
 });
@@ -92,7 +92,8 @@ test('the waiting page and the result page: public, noindex, the journey styling
   assert.match(waiting, /btn\.href = 'result\.html\?plan=' \+ planId;/, 'ready leads to the site\'s own result page');
   const result = read('journey/result.html');
   assert.match(result, /soon\.textContent = 'Coming soon';/);
-  assert.match(result, /doc\.link !== MINE/, 'the full page link must be the customer\'s own page on the enquiry service');
+  assert.match(result, /doc\.link\.replace\(HOST, ''\) !== MINE\.replace\(HOST, ''\)/, 'the full page link must be the customer\'s own page');
+  assert.match(result, /pb\.href = MINE;/, 'the button opens the page at the site\'s own service address');
 });
 
 test('an enquiry leaves the browser from one place only, to the Home & Me enquiry service, after consent', () => {

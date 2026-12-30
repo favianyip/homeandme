@@ -85,6 +85,9 @@
   var head = document.getElementById('readyHead'), lead = document.getElementById('readyLead');
   var style = J.styleById(s.style || 'minimalist');
   var MINE = PAGES + planId + '/';
+  // The service writes full links and may use another of its addresses: compare only what follows the host, and
+  // always open the page at this site's own address (MINE), never at the host in the answer.
+  var HOST = /^https:\/\/[^\/?#]+/;
 
   function notReady(text) {
     head.textContent = 'Your design is not ready yet.';
@@ -138,13 +141,13 @@
 
   get('status.json').then(function (doc) {
     extras(doc.options);
-    if (doc.state !== 'ready' || typeof doc.link !== 'string' || doc.link !== MINE) {
+    if (doc.state !== 'ready' || typeof doc.link !== 'string' || doc.link.replace(HOST, '') !== MINE.replace(HOST, '')) {
       notReady('A person checks your design before it reaches you.');
       return;
     }
     head.textContent = 'Your ' + style.name + ' home is ready.';
     lead.textContent = 'Your free photos are below, checked by our designer.';
-    var pb = document.getElementById('pageBtn'); pb.href = doc.link;
+    var pb = document.getElementById('pageBtn'); pb.href = MINE;
     document.getElementById('pageBar').hidden = false;
     var ref = s.ref ? ' My reference is ' + s.ref + '.' : '';
     document.getElementById('askQuote').href = 'https://wa.me/6588376196?text=' + encodeURIComponent('Hello Home & Me, I would like a contractor’s quote for my design.' + ref);
