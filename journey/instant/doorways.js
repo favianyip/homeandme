@@ -25,8 +25,54 @@ export function fillHollow(ink, W, H, mm) {
   return out;
 }
 
+/** Walls on a black and white sheet: two lines with clear paper between them. That paper is shut in on all sides and narrow
+ *  everywhere, unlike a room. Two such strips side by side are the panes of a window, and one with a door swinging from its
+ *  end is a doorway with its threshold drawn: both are left open. label: finds the connected parts of a mask; far: distance. */
+export function sheetWalls(ink, g, W, H, mm, label, far) {
+  const px = (v) => v / mm, paper = new Uint8Array(W * H), out = ink.slice(); for (let i = 0; i < paper.length; i++) paper[i] = ink[i] ? 0 : 1;
+  const { lab, list } = label(paper, W, H), deep = new Float32Array(list.length), dist = far(ink, W, H); for (let i = 0; i < lab.length; i++) if (dist[i] > deep[lab[i]]) deep[lab[i]] = dist[i];
+  const tone = new Float64Array(list.length); for (let i = 0; i < lab.length; i++) tone[lab[i]] += g[i]; const air = lab[0] ? tone[lab[0]] / list[lab[0]].n : 255;   // walls filled with grey are read another way
+  const strips = list.filter((c) => c && tone[c.id] / c.n > air - 22 && deep[c.id] * mm > 12 && deep[c.id] * mm < 175 && Math.max(c.x1 - c.x0, c.y1 - c.y0) * mm > 40);
+  for (const c of strips) { c.w = c.x1 - c.x0 + 1; c.h = c.y1 - c.y0 + 1; c.full = c.n > c.w * c.h * 0.82; c.across = c.w >= c.h; c.long = Math.max(c.w, c.h); c.thick = Math.min(c.w, c.h); }
+  const bars = strips.filter((c) => c.full && c.long > c.thick * 1.6), skip = new Set();
+  for (const a of bars) for (const b of bars) {
+    if (a.id >= b.id || a.across !== b.across) continue; const [m, n, f, t] = a.across ? ['y0', 'y1', 'x0', 'x1'] : ['x0', 'x1', 'y0', 'y1'];
+    const apart = Math.max(a[m], b[m]) - Math.min(a[n], b[n]), both = Math.min(a[t], b[t]) - Math.max(a[f], b[f]);
+    if (apart > 0 && apart <= Math.max(4, px(45)) && both > Math.max(a.long, b.long) * 0.85) { skip.add(a.id); skip.add(b.id); }
+  }
+  const run = (c) => c.n / (2 * deep[c.id]), ring = (c) => !c.full && c.long * mm < 1000 && run(c) > 1.4 * (c.w + c.h);   // the rim of a basin runs all the way round
+  const drawn = (x, y) => { x = Math.round(x); y = Math.round(y); for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) if (ink[(y + j) * W + x + i]) return true; return false; };
+  for (const c of bars) if (c.long * mm > 560 && c.long * mm < 1400 && swings(c.across ? { horiz: true, lo: c.x0, hi: c.x1, from: c.y0, last: c.y1 } : { horiz: false, lo: c.y0, hi: c.y1, from: c.x0, last: c.x1 }, drawn, W, H)) skip.add(c.id);
+  const wall = new Uint8Array(list.length), left = strips.filter((c) => deep[c.id] * mm > 24 && !skip.has(c.id) && !ring(c)); for (const c of left) if (run(c) > px(900) || (!c.full && run(c) > px(500))) wall[c.id] = 1;
+  // shorter pieces: the end of a wall between a corner and a door or a window. A cistern or a cupboard stands with its long side to a wall
+  const thick = new Uint8Array(W * H), m = Math.max(3, Math.round(px(40))); for (let i = W + 1; i < out.length - W - 1; i++) thick[i] = wall[lab[i]] || skip.has(lab[i]) || dark(ink, i, W, Math.max(2, Math.round(px(35)))) ? 1 : 0;
+  const at = (i, j) => (i |= 0, j |= 0, i > 0 && j > 0 && i < W && j < H && thick[j * W + i]);
+  for (const c of left) if (!wall[c.id] && c.full && c.thick * mm < 330) {
+    /** Share of this side with wall right beyond its line. */
+    const side = (i, j) => { let hit = 0; for (let k = 0.1; k < 1; k += 0.1) { const x = i ? (i < 0 ? c.x0 : c.x1) : c.x0 + c.w * k, y = j ? (j < 0 ? c.y0 : c.y1) : c.y0 + c.h * k; if (at(x + i * m, y + j * m) || at(x + 2 * i * m, y + 2 * j * m)) hit++; } return hit / 9; };
+    const ends = c.across ? [side(-1, 0), side(1, 0)] : [side(0, -1), side(0, 1)], flanks = c.across ? [side(0, -1), side(0, 1)] : [side(-1, 0), side(1, 0)], long = c.long > c.thick * 1.35;
+    if (long ? Math.max(...flanks) < 0.6 && (c.long * mm > 480 || Math.max(...ends) > 0.5) : Math.min(...ends) > 0.5 || Math.min(...flanks) > 0.5 || (c.thick * mm < 170 && Math.max(...ends, ...flanks) > 0.5)) wall[c.id] = 1;
+  }
+  for (let i = 0; i < out.length; i++) if (wall[lab[i]]) out[i] = 1;
+  return out;
+}
+
+/** Solid ink here, not a line: dark for r pixels every way. */
+const dark = (ink, i, W, r) => { for (let k = 1; k <= r; k++) if (!ink[i - k] || !ink[i + k] || !ink[i - k * W] || !ink[i + k * W]) return false; return ink[i] === 1; };
+
+/** A quarter circle runs from one end of this gap, or from close to it, to a door leaf standing at the other end. */
+export function swings({ horiz, lo, hi, from, last }, drawn, W, H) {
+  const n = hi - lo + 1, A = horiz ? H : W;
+  for (const side of [-1, 1]) for (const turn of [-1, 1]) for (let k = 0.7; k <= 1.06; k += 0.03) for (const shift of [0, 0.05]) for (const face of [side < 0 ? from : last, (from + last) / 2]) {
+    const r = n * k, hinge = turn > 0 ? lo + n * shift : hi - n * shift; if (face + side * r < 3 || face + side * r > A - 4) continue; let hit = 0, all = 0;
+    for (let d = 12; d < 84; d += 6) { all++; const a = face + side * r * Math.sin((d * Math.PI) / 180), b = hinge + turn * r * Math.cos((d * Math.PI) / 180); if (horiz ? drawn(b, a) : drawn(a, b)) hit++; else if (all - hit > 2) break; }
+    if (all - hit <= 2) return true;
+  }
+  return false;
+}
+
 /** Every way through a wall: { horiz, at, lo, hi, len, from, last, lines, leaf }. lines: how many lines run along it from end to end;
- *  leaf: a door is drawn in it, swinging or folding. */
+ *  leaf: a door is drawn in it, swinging or folding; arc: the quarter circle of a wide swinging door is drawn beside it. */
 export function findWays(wall, g, W, H, mm) {
   const px = (v) => v / mm, ways = [];
   for (const horiz of [true, false]) {
@@ -35,7 +81,7 @@ export function findWays(wall, g, W, H, mm) {
     const thin = (a, b, along) => { const d = along ? da : db, p = at(a, b); if (a < 3 || b < 3 || a > A - 4 || b > B - 4) return false; const v = Math.min(g[p], g[p + d]), l = Math.max(g[p - d], g[p - 2 * d]), r = Math.max(g[p + 2 * d], g[p + 3 * d]); return v < 240 && Math.min(l, r) - v > 5 && Math.max(l, r) - v > 14; };
     /** How much of the stretch, as a share, a line at a covers. */
     const cover = (a, lo, hi) => { let hit = 0, n = 0; for (let t = lo + 2; t < hi - 1; t += 2) { n++; if (thin(a, t, true)) hit++; } return n ? hit / n : 0; };
-    const found = stretches(wall, W, H, horiz, px(480), px(5600), slack);
+    const found = stretches(wall, W, H, horiz, px(480), px(5600), slack), loose = stretches(wall, W, H, horiz, px(480), px(1450), Math.max(3, Math.round(px(60))));
     const roomy = (a, s) => { // more room on this side than in the gap itself
       if (a < 0 || a >= A) return true; const n = s.hi - s.lo + 1; let best = 0;
       for (const t of [0.5, 0.25, 0.75]) { const m = Math.round(s.lo + n * t); if (wall[at(a, m)]) continue; let lo = m, hi = m; while (lo > 0 && !wall[at(a, lo - 1)]) lo--; while (hi < B - 1 && !wall[at(a, hi + 1)]) hi++; best = Math.max(best, hi - lo + 1); }
@@ -69,7 +115,7 @@ export function findWays(wall, g, W, H, mm) {
       }
       return -1;
     };
-    const add = (s, from, last, lines) => ways.push({ horiz, at: (from + last) / 2, lo: s.lo, hi: s.hi, len: s.hi - s.lo + 1, from, last, lines, leaf: leaf(s, from, last) });
+    const add = (s, from, last, lines) => ways.push({ horiz, at: (from + last) / 2, lo: s.lo, hi: s.hi, len: s.hi - s.lo + 1, from, last, lines, leaf: leaf(s, from, last), arc: s.hi - s.lo > px(700) && s.hi - s.lo < px(1650) && swings({ horiz, lo: s.lo, hi: s.hi, from, last }, (x, y) => { const a = Math.round(horiz ? y : x), b = Math.round(horiz ? x : y); return thin(a, b, true) || thin(a, b, false); }, W, H) });
     for (const s of found) {
       const deep = (s.last - s.from + 1) * mm, len = (s.hi - s.lo + 1) * mm; if (deep < 40) continue;
       const ends = [-1, 1].filter((side) => free(s.from - step, s, side) && free(s.last + step, s, side));
@@ -87,6 +133,12 @@ export function findWays(wall, g, W, H, mm) {
         if (j > i || (near && len < 3300)) add(s, full[i].a0, Math.max(full[j].a1, full[i].a0 + 1), j - i + 1); i = j + 1;
       }
       if (ways.length === before && len > 620 && len < 1150 && deep > len * 0.3) { const a = swing(s); if (a >= 0) { add(s, Math.max(s.from, a - 2), Math.min(s.last, a + 2), 0); ways[ways.length - 1].leaf = true; } }
+    }
+    // a doorway with a stepped frame is a little wider on one side: looked for once more, only where nothing was found
+    const mine = ways.filter((w) => w.horiz === horiz);
+    for (const s of loose) {
+      const deep = (s.last - s.from + 1) * mm; if (deep < 150 || deep > 560 || mine.some((w) => w.from <= s.last + 2 && w.last >= s.from - 2 && w.lo <= s.hi && w.hi >= s.lo)) continue;
+      if ([-1, 1].some((side) => free(s.from - step, s, side) && free(s.last + step, s, side)) && roomy(s.from - step, s) && roomy(s.last + step, s) && held(s, -1) && held(s, 1)) add(s, s.from, s.last, 0);
     }
   }
   return ways;

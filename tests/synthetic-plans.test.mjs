@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { closeWays, findWays } from '../journey/instant/doorways.js';
+import { closeWays, findWays, swings } from '../journey/instant/doorways.js';
 import { factsOf, settle } from '../journey/instant/names.js';
 import { makeFlat, TYPES } from '../scripts/synthetic/make.mjs';
 import { STYLES } from '../scripts/synthetic/draw.mjs';
@@ -40,4 +40,16 @@ test('the reader still reads invented brochure plans', () => {
   // numbers of the first plans in the clean brochure style; a change that breaks the reader breaks most of them
   const marks = [0, 1, 3, 48].map((n) => trial(n)); const sum = (k) => marks.reduce((t, r) => t + r[k], 0);
   assert.ok(sum('found') >= sum('rooms') * 0.95, `found ${sum('found')} of ${sum('rooms')}`); assert.ok(sum('named') >= sum('rooms') * 0.9, `named ${sum('named')} of ${sum('rooms')}`);
+});
+
+test('a door swing is told from a plain gap', () => {
+  const W = 200, H = 200, ink = new Uint8Array(W * H), put = (x, y) => { ink[Math.round(y) * W + Math.round(x)] = 1; }, gap = { horiz: true, lo: 60, hi: 110, from: 100, last: 108 };
+  const drawn = (x, y) => { for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) if (ink[(Math.round(y) + j) * W + Math.round(x) + i]) return true; return false; };
+  assert.equal(swings(gap, drawn, W, H), false); for (let d = 0; d <= 90; d++) put(60 + 50 * Math.cos((d * Math.PI) / 180), 100 - 50 * Math.sin((d * Math.PI) / 180)); assert.equal(swings(gap, drawn, W, H), true);
+});
+
+test('black and white sheets and older flats are read too', () => {
+  // sheet: walls drawn as two lines. resale 3-room: the main door stands beside a window, both bathrooms open to the kitchen
+  const sheets = [21, 65, 68].map((n) => trial(n)), resale = [6, 33, 60].map((n) => trial(n)), part = (l, a, b) => l.reduce((t, r) => t + Number(r[a]), 0) / l.reduce((t, r) => t + r[b], 0);
+  assert.ok(part(sheets, 'found', 'rooms') >= 0.85, 'rooms on sheets'); assert.ok(part(resale, 'named', 'rooms') >= 0.9, 'names in resale flats'); assert.ok(resale.filter((r) => r.front).length >= 2, 'main door of resale flats');
 });

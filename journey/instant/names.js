@@ -6,7 +6,7 @@
 /** Usual floor area of a room in m²: [smallest, usual from, usual to, largest]. */
 const SIZE = {
   living: [11, 17, 38, 52], kitchen: [3.4, 5, 12, 17], main: [8.5, 11, 17, 23], bedroom: [6, 7.5, 13.5, 17], bath: [1.4, 2.6, 5, 7],
-  shelter: [1.1, 1.6, 3.7, 5], yard: [1, 1.6, 4.6, 7], study: [2.5, 4, 8, 10], balcony: [2, 3, 8, 12], hall: [0.5, 1, 7, 12], store: [0.5, 0.8, 3, 4.5],
+  shelter: [1.1, 1.6, 3.7, 5], yard: [1, 1.6, 4.6, 7], study: [2.5, 4, 8, 10], balcony: [2, 3, 8, 12], hall: [0.5, 1, 7, 12], store: [0.5, 0.8, 3.6, 5],
 };
 const SMALL_LIVING = [8, 11, 25, 34];   // two-room flats
 /** What it says about two rooms when one opens into the other. Pairs that are not listed hardly ever do. */
@@ -16,15 +16,20 @@ const OPENS = {
   'kitchen-yard': 1.6, 'bath-kitchen': 0.1, 'kitchen-shelter': 0.2, 'kitchen-store': 0, 'bath-main': 1.6, 'bath-bedroom': -0.8, 'bath-yard': -0.6, 'main-study': -0.8, 'balcony-main': -0.4, 'main-store': -1, 'balcony-bedroom': -0.8, 'living-yard': -1.5, 'hall-yard': -1.5, 'shelter-yard': -0.6, 'store-yard': -0.6, 'balcony-kitchen': -1.4, 'bedroom-kitchen': -1.2, 'kitchen-main': -1.4,
 };
 const LIVED = ['living', 'main', 'bedroom', 'study', 'hall'], TILED = ['kitchen', 'bath', 'shelter', 'yard'];
+const PIPED = ['bath', 'kitchen', 'yard'];
 const ALL = Object.keys(SIZE), key = (a, b) => (a < b ? a + '-' + b : b + '-' + a);
 
 /** 1 inside the usual sizes, falling to 0 at the limits and on below them. */
 const fit = ([a, b, c, d], v) => (v < b ? 1 - Math.log(b / v) / Math.log(b / a) : v > c ? 1 - Math.log(v / c) / Math.log(d / c) : 1);
 
+/** Two floors with only a wall between them. */
+const share = (a, b) => { const x = Math.min(a[2], b[2]) - Math.max(a[0], b[0]), y = Math.min(a[3], b[3]) - Math.max(a[1], b[1]); return (x > 600 && y > -520) || (y > 600 && x > -520); };
+
 /** Facts about each room that do not depend on its name. wet, said and wide are maps by room id: tiled floor, printed name,
  *  clear width in mm. */
 export function factsOf(flat, { wet = new Map(), said = new Map(), wide = new Map() } = {}) {
-  const spot = new Map(flat.rooms.map((q, i) => [q.id, i])), rooms = flat.rooms.map((q) => ({ area: Math.max(0.3, q.area), thick: q.thick || 0, wet: wet.get(q.id), said: said.get(q.id), wide: wide.get(q.id) || 0, light: 0, out: false, broad: 0, next: [] })), links = [];
+  const spot = new Map(flat.rooms.map((q, i) => [q.id, i])), rooms = flat.rooms.map((q) => ({ area: Math.max(0.3, q.area), thick: q.thick || 0, wet: wet.get(q.id), said: said.get(q.id), wide: wide.get(q.id) || 0, light: 0, out: false, broad: 0, next: [], near: [] })), links = [];
+  flat.rooms.forEach((p, i) => flat.rooms.forEach((q, j) => { if (j > i && p.rects && q.rects && p.rects.some((a) => q.rects.some((b) => share(a, b)))) { rooms[i].near.push(j); rooms[j].near.push(i); } }));
   for (const w of flat.windows) if (spot.has(w.room)) rooms[spot.get(w.room)].light += w.to - w.from;
   for (const o of flat.openings) {
     const a = spot.get(o.a), b = spot.get(o.b), broad = o.to - o.from > 1400;
@@ -47,10 +52,10 @@ function suits(q, kind, sqm) {
   if (kind === 'kitchen') s += (q.light > 350 && q.light < 2300 ? 0.3 : 0) + (q.broad ? 0.4 : 0) + (q.wide > 2900 ? -0.6 : 0);
   if (kind === 'yard') s += (dark ? -0.7 : 0.4) - (sqm < 52 ? 2.4 : sqm < 78 ? 0.9 : 0);
   if (kind === 'study') s += -1.2 + (dark ? -0.6 : 0);
-  if (kind === 'shelter') s += (dark ? 0.5 : -2.5) + (q.thick - 0.6) * 4;
+  if (kind === 'shelter') s += (dark ? 0.5 : -2.5) + (q.thick - 0.6) * 4 - (q.thick < 0.52 ? 1.5 : 0);   // a shelter has thick walls all round, a store has not
   if (kind === 'bath') s += q.light > 1300 ? -2.5 : q.thick > 0.8 ? -0.5 : 0;
   if (kind === 'store') s += -0.8 + (dark ? 0 : -1.5);
-  if (kind === 'balcony') s += -1 + (q.light > 1200 ? 0.8 : -1) + (q.broad ? 0.6 : -0.6);
+  if (kind === 'balcony') s += (q.light > 1200 ? 0 : -0.4) + (q.broad ? 1.4 : -3.5) - (q.area < 2 ? 2 : 0);   // its open side may be drawn as a low wall
   if (kind === 'hall') s += -0.3 + (q.light > 700 ? -1.5 : 0) + (q.next.length + q.out > 1 ? 0.5 : -2);
   if (q.out) s += kind === 'living' ? 1.6 : kind === 'hall' ? 1.2 : kind === 'kitchen' ? -2 : -4;
   const ways = q.next.length;
@@ -77,6 +82,15 @@ function judge({ rooms, links, sqm }) {
     const n = Object.fromEntries(ALL.map((k) => [k, 0])); let s = 0, main = 0, bed = 0;
     kinds.forEach((k, i) => { n[k]++; s += alone[i][k]; if (k === 'main') main = Math.max(main, rooms[i].area); if (k === 'bedroom') bed = Math.max(bed, rooms[i].area); });
     for (const [a, b, broad] of links) { const k = key(kinds[a], kinds[b]); s += OPENS[k] ?? -2.6; if (broad && (k === 'hall-living' || k === 'hall-hall')) s -= 3; }   // a passage as wide as a room is the room
+    // water pipes run together: a bathroom has another bathroom, the kitchen or the yard behind one of its walls. A bedroom has one bathroom of its own
+    let ensuite = false, behind = 0;
+    rooms.forEach((q, i) => {
+      if (['living', 'kitchen', 'hall', 'shelter'].includes(kinds[i]) && q.next.length && !q.out && q.next.every((j) => kinds[j] === 'main' || kinds[j] === 'bedroom')) s -= 4;   // nobody walks through a bedroom to reach these
+      if (kinds[i] === 'bath' && q.near && !q.near.some((j) => PIPED.includes(kinds[j]))) s -= 1.6;
+      if (kinds[i] === 'main') ensuite ||= q.next.some((j) => kinds[j] === 'bath'); if (kinds[i] === 'kitchen') { const n = q.next.filter((j) => kinds[j] === 'bath').length; if (n > 1) behind = 1.2 * n; }
+      if (kinds[i] === 'main' && q.next.reduce((t, j) => t + (kinds[j] === 'bath'), 0) > 1) s -= 3;
+    });
+    if (!ensuite) s += behind;   // older flats have both bathrooms behind the kitchen
     if (main && bed > main) s -= Math.min(2, (bed - main) * 0.5);
     return s + counted(n, sqm);
   };
