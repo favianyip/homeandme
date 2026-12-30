@@ -109,9 +109,26 @@ export function toGray(rgba, W, H) {
 
 /** Boxes on a page that look like floor plans, best first. Input: a page about 1000 px wide. */
 export function findPlans(rgba, W, H) {
-  const g = toGray(rgba, W, H), dark = new Uint8Array(W * H);
-  for (let i = 0; i < g.length; i++) dark[i] = g[i] < 90 ? 1 : 0;
-  const thick = open(dark, W, H, 1.2);
+  const g = toGray(rgba, W, H), size = (b) => b.w * b.h, inside = (a, b) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y)) / size(a);
+  const grey = (i) => { const r = rgba[i * 4], v = rgba[i * 4 + 1], u = rgba[i * 4 + 2]; return g[i] < 185 && Math.max(r, v, u) - Math.min(r, v, u) < 30; }; // a wall, not a timber floor
+  // two halves of one plan hang together by thin lines, such as a window; two plans side by side do not
+  let web = null; const linked = (halves, b) => {
+    web ||= pieces(grow(g.map((v) => (v < 200 ? 1 : 0)), W, H, 1.5), W, H).list.filter((c) => c && c.n > W).map((c) => ({ x: c.x0, y: c.y0, w: c.x1 - c.x0 + 1, h: c.y1 - c.y0 + 1 })).filter((c) => c.w < W * 0.95 || c.h < H * 0.95);
+    return web.some((c) => inside(b, c) > 0.6 && halves.every((o) => inside(o, c) > 0.6));
+  };
+  // black walls first; then plans whose walls are partly grey, and sheets that draw a wall as two thin lines
+  let out = plansIn((i) => g[i] < 90, 1.2, rgba, W, H);
+  for (const [ink, least] of [[grey, 1.2], [(i) => g[i] < 170, 0]]) for (const b of plansIn(ink, least, rgba, W, H)) {
+    const mine = out.filter((o) => inside(o, b) > 0.8), covered = out.some((o) => inside(b, o) > 0.7);
+    if (covered || (mine.filter((o) => o.sure || size(o) > size(b) * 0.2).length > 1 && !linked(mine, b)) || (mine.some((o) => o.sure) && size(b) < 1.3 * Math.max(...mine.map(size)))) continue; // two plans side by side stay two
+    out = [...out.filter((o) => !mine.includes(o)), b];
+  }
+  return out.sort((a, b) => b.sure - a.sure || b.score - a.score);
+}
+function plansIn(ink0, least, rgba, W, H) {
+  const dark = new Uint8Array(W * H);
+  for (let i = 0; i < dark.length; i++) dark[i] = ink0(i) ? 1 : 0;
+  const thick = least ? open(dark, W, H, least) : dark;
   const near = grow(thick, W, H, Math.max(5, W * 0.011));
   const { lab, list } = pieces(near, W, H);
   const ink = new Float64Array(list.length), rows = list.map(() => new Set()), cols = list.map(() => new Set());
@@ -129,7 +146,8 @@ export function findPlans(rgba, W, H) {
     }
   }
   // doorways and windows break the outline into parts: join the parts that overlap or almost touch
-  let parts = list.filter((c) => c && rows[c.id].size + cols[c.id].size >= 3 && ink[c.id] / Math.max(1, (c.x1 - c.x0) * (c.y1 - c.y0)) < 0.8)
+  const frame = (c) => c.x1 - c.x0 > W * 0.85 && c.y1 - c.y0 > H * 0.85 && rows[c.id].size + cols[c.id].size < 16; // a border around the page
+  let parts = list.filter((c) => c && !frame(c) && rows[c.id].size + cols[c.id].size >= 3 && ink[c.id] / Math.max(1, (c.x1 - c.x0) * (c.y1 - c.y0)) < 0.8)
     .map((c) => ({ x0: c.x0, y0: c.y0, x1: c.x1, y1: c.y1, ink: ink[c.id], r: rows[c.id].size, c: cols[c.id].size }));
   for (let again = true; again;) {
     again = false;
@@ -141,7 +159,7 @@ export function findPlans(rgba, W, H) {
     }
   }
   // small parts left out above, such as the end of a wall, still belong to the plan they touch
-  for (const p of parts) for (const c of list) if (c && c.n > W * 0.5 && ink[c.id] > 0 && c.x0 <= p.x1 + W * 0.03 && c.x1 >= p.x0 - W * 0.03 && c.y0 <= p.y1 && c.y1 >= p.y0) { p.x0 = Math.min(p.x0, c.x0); p.x1 = Math.max(p.x1, c.x1); p.y0 = Math.min(p.y0, c.y0); p.y1 = Math.max(p.y1, c.y1); }
+  for (const p of parts) for (const c of list) if (c && !frame(c) && c.n > W * 0.5 && ink[c.id] > 0 && c.x0 <= p.x1 + W * 0.03 && c.x1 >= p.x0 - W * 0.03 && c.y0 <= p.y1 && c.y1 >= p.y0) { p.x0 = Math.min(p.x0, c.x0); p.x1 = Math.max(p.x1, c.x1); p.y0 = Math.min(p.y0, c.y0); p.y1 = Math.max(p.y1, c.y1); }
   const out = [];
   for (const c of parts) {
     const w = c.x1 - c.x0, h = c.y1 - c.y0, box = w * h, fill = c.ink / box;
@@ -151,7 +169,7 @@ export function findPlans(rgba, W, H) {
     out.push({ x, y, w: Math.min(W, c.x1 + pad) - x, h: Math.min(H, c.y1 + pad) - y, score: Math.sqrt(box) * Math.min(1, fill * 8) });
     out[out.length - 1].sure = drawn(rgba, W, out[out.length - 1]);
   }
-  return out.sort((a, b) => b.sure - a.sure || b.score - a.score);
+  return out;
 }
 /** A drawing is mostly pale paper in few colours. Photos and artist's impressions are neither. */
 function drawn(rgba, W, b) {
