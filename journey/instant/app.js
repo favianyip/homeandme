@@ -37,7 +37,7 @@ async function take(file) {
   S.found.clear(); S.crop = null; busy(S.pages.length > 1 ? 'Looking for floor plans' : 'Finding your flat'); let best = null;
   // a page with several drawn plans is where flat layouts are shown, so it opens first. Only when no page has a sure plan does the search go further
   const look = async (hard) => { for (let i = 0; i < S.pages.length; i++) { const list = await plansOn(i, hard), rank = [list.filter((q) => q.sure).length, list.length ? list[0].score : 0]; if (list.length && (!best || rank[0] > best.rank[0] || (rank[0] === best.rank[0] && rank[1] > best.rank[1]))) best = { rank, page: i }; } };
-  try { if (S.pages.length === 1) await look('grow'); else { await look(false); if (!best || !best.rank[0]) await look(true); } } catch (e) { /* the customer can still draw the box */ }
+  try { if (S.pages.length === 1) await look('grow'); else { await look(false); if (!best || !best.rank[0]) await look(true); else await plansOn(best.page, 'grow'); } } catch (e) { /* the customer can still draw the box */ }
   S.page = best ? best.page : 0; const list = S.found.get(S.page) || [];
   if (S.pages.length === 1 && list.length === 1 && list[0].sure) return read(list[0]); busy(''); showPage();
 }
