@@ -182,7 +182,15 @@ function wallMask(g, W, H, way, mm) {
   let m = way.sheet ? sheetWalls(ink, W, H, mm, pieces, distanceTo) : way.hollow ? fillHollow(close(ink, W, H, px(75)), W, H, mm) : ink;
   m = open(m, W, H, Math.max(1, px(way.hollow || way.sheet ? 38 : 26)));
   const { lab, list } = pieces(m, W, H), filled = new Int32Array(list.length); if (way.sheet) for (let i = 0; i < m.length; i++) if (m[i] && !ink[i]) filled[lab[i]]++;
-  for (let i = 0; i < m.length; i++) if (m[i]) { const c = list[lab[i]]; const w = c.x1 - c.x0, h = c.y1 - c.y0, long = Math.max(w, h); if (way.sheet ? long < px(90) || (long < px(800) && Math.min(w, h) > px(200)) || (long < px(600) && filled[c.id] < c.n * 0.4) : long < px(450)) m[i] = 0; }   // on a sheet, a sink is a small square of double lines
+  // a pier between a door and a window: small, but solid and in line with longer walls on both sides
+  const pier = new Uint8Array(list.length), big = (c) => c && Math.max(c.x1 - c.x0, c.y1 - c.y0) >= px(450);
+  if (!way.sheet) for (const c of list) if (c && !big(c)) {
+    const w = c.x1 - c.x0 + 1, h = c.y1 - c.y0 + 1; if (Math.min(w, h) < px(80) || c.n < w * h * 0.85) continue; const x = (c.x0 + c.x1) >> 1, y = (c.y0 + c.y1) >> 1;
+    const meets = (dx, dy) => { for (let k = 1; k < px(3600); k++) { const i = x + dx * k, j = y + dy * k; if (i < 0 || j < 0 || i >= W || j >= H) return false; const l = lab[j * W + i]; if (!l || !big(list[l])) continue; let n = 0; while (n < px(240) && lab[(j + dy * n) * W + i + dx * n] === l) n++; return n >= px(240); }   // the wall runs on, it is not one that is crossed
+      return false; };
+    if ((meets(1, 0) && meets(-1, 0)) || (meets(0, 1) && meets(0, -1))) pier[c.id] = 1;
+  }
+  for (let i = 0; i < m.length; i++) if (m[i] && !pier[lab[i]]) { const c = list[lab[i]]; const w = c.x1 - c.x0, h = c.y1 - c.y0, long = Math.max(w, h); if (way.sheet ? long < px(90) || (long < px(800) && Math.min(w, h) > px(200)) || (long < px(600) && filled[c.id] < c.n * 0.4) : long < px(450)) m[i] = 0; }   // on a sheet, a sink is a small square of double lines
   return { wall: m, ink };
 }
 
@@ -580,10 +588,10 @@ function finish(r, g, M, words, rgba, W0, H0) {
   }
   readFrontDoor(flat, r, M, mm);
   readWindows(flat, r, g, M, mm);
-  readThickness(flat, r, M, mm);
   if (!flat.rooms.length) return null;
   const wet = tiledFloors(flat, colour, M, mm);
   if (!wet.size) splitByFloor(flat, colour, M, mm);
+  readThickness(flat, r, M, mm);
   nameRooms(flat, words, mm, wet);
   flat.likeness = +(flat.likeness - (r.lost || 0) * 40).toFixed(2);   // floor shut in by walls with no way in: a door was missed
   return flat;
@@ -772,8 +780,10 @@ function splitByFloor(flat, colour, M, mm) {
 function tiledFloors(flat, colour, M, mm) {
   // how much more red than blue; a pale cream living room floor counts as warm, whatever the tiles beside it
   const warmth = (rects) => { const l = []; for (const q of rects) for (let x = q[0] + 60; x < q[2] - 40; x += 70) for (let y = q[1] + 60; y < q[3] - 40; y += 70) { const c = colour(x / mm + M, y / mm + M); if (c && Math.min(...c) > 60 && Math.min(...c) < 244) l.push(c[0] >= 228 && c[0] - c[2] >= 6 ? 40 : c[0] - c[2]); } return l.sort((a, b) => a - b); };
-  const wet = new Map(), middles = flat.rooms.map((q) => warmth(q.rects)).filter((l) => l.length > 20).map((l) => l[l.length >> 1]).sort((a, b) => a - b);
-  const i = middles.reduce((b, v, k) => (k && v - middles[k - 1] > middles[b] - (middles[b - 1] ?? middles[b]) ? k : b), 0); if (i < 1 || middles[i] - middles[i - 1] < 6 || middles[i] < 18) return wet;
+  const wet = new Map(), tones = flat.rooms.map((q) => [warmth(q.rects), q.area]).filter(([l]) => l.length > 20).map(([l, area]) => [l[l.length >> 1], area]).sort((a, b) => a[0] - b[0]), middles = tones.map((t) => t[0]), whole = tones.reduce((t, q) => t + q[1], 0);
+  // the widest step between two tones parts them. The living room and bedrooms are the larger part of any flat, so a step that leaves only a pale balcony on their side is not it
+  let i = 0, warm = whole; for (let k = 1; k < tones.length; k++) { warm -= tones[k - 1][1]; if (warm > whole * 0.45 && middles[k] - middles[k - 1] > middles[i] - (middles[i - 1] ?? middles[i])) i = k; }
+  if (i < 1 || middles[i] - middles[i - 1] < 6 || middles[i] < 18) return wet;
   const line = (middles[i - 1] + middles[i]) / 2, cool = (rects) => { const l = warmth(rects); return l.length > 12 ? l.filter((v) => v < line).length / l.length : 0.5; };
   for (let k = 0; k < flat.rooms.length; k++) { // rooms cut off here are looked at again in their turn
     const room = flat.rooms[k], all = cool(room.rects); if (room.area < 2.6 || all < 0.15 || all > 0.9) continue; let best = null;
