@@ -44,8 +44,7 @@ function slab(d, beds, { study = false, yard = true, resale = false, second = fa
   const shTop = Math.max(low + d.mm(900, 1900), kTop + 1100), side = d.pick([P, 200, 300]);
   // the living room is measured so that the way in from the front door always fits beside the shelter
   const Lright = second ? Lr : Math.max(Lr, kR + side + corridor + st + sw), Eleft = left ? kR + 200 + sw + st : kR + side, Eright = left ? Lright : Lright - sw - st, doorY = shTop + sh + d.mm(-150, 250);
-  const kitchenEnd = Math.min(kTop, shTop - st);
-  const living = room('living', [mainR + P, hall, Lx, kitchenEnd], [Lx, top, Lright, hall], [Lx, hall, Lright, kitchenEnd], [kR + (left ? 200 : side), kitchenEnd, Lright, shTop - st], [Eleft, shTop - st, Eright, doorY]);
+  const living = room('living', [mainR + P, hall, Lx, low], [Lx, top, Lright, hall], [Lx, hall, Lright, low], ...(!closed && kTop > low ? [[kx, low, kR, kTop]] : []), [kR + (left ? 200 : side), low, Lright, shTop - st], [Eleft, shTop - st, Eright, doorY]);
   const shelter = room(resale ? 'store' : 'shelter', left ? [kR + 200, shTop, kR + 200 + sw, shTop + sh] : [Lright - sw, shTop, Lright, shTop + sh]);
   if (!resale) f.solid.push(left ? [kR - 20, shTop - st, kR + 200 + sw + st, shTop + sh + 200] : [Lright - sw - st, shTop - st, Lright + 200, shTop + sh + 200]);
   // doors

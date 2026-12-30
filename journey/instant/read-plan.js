@@ -10,7 +10,7 @@
 //      with the one number every owner knows, the floor area of the flat.
 // The result is the "hnm-flat-v1" description used by layout.js, scene.js and the render engine.
 
-import { closeWays, fillHollow, findWays } from './doorways.js';
+import { closeWays, fillHollow, findWays, sheetWalls } from './doorways.js';
 import { factsOf, settle } from './names.js';
 
 export const FORMAT = 'hnm-flat-v1';
@@ -164,6 +164,7 @@ function drawn(rgba, W, b) {
 
 const WAYS = [
   { name: 'solid', dark: 105, hollow: false },
+  { name: 'sheet-lines', dark: 170, sheet: true },
   { name: 'lines', dark: 150, hollow: true },
   { name: 'pale', dark: 170, hollow: false },
   { name: 'pale-lines', dark: 205, hollow: true },
@@ -178,10 +179,10 @@ function wallMask(g, W, H, way, mm) {
     const { lab, list } = pieces(ink, W, H);
     ink = ink.map((v, i) => (v && Math.max(list[lab[i]].x1 - list[lab[i]].x0, list[lab[i]].y1 - list[lab[i]].y0) < px(560) ? 0 : v));
   }
-  let m = way.hollow ? fillHollow(close(ink, W, H, px(75)), W, H, mm) : ink;
-  m = open(m, W, H, Math.max(1, px(way.hollow ? 38 : 26)));
-  const { lab, list } = pieces(m, W, H);
-  for (let i = 0; i < m.length; i++) if (m[i]) { const c = list[lab[i]]; if (Math.max(c.x1 - c.x0, c.y1 - c.y0) < px(450)) m[i] = 0; }
+  let m = way.sheet ? sheetWalls(ink, W, H, mm, pieces, distanceTo) : way.hollow ? fillHollow(close(ink, W, H, px(75)), W, H, mm) : ink;
+  m = open(m, W, H, Math.max(1, px(way.hollow || way.sheet ? 38 : 26)));
+  const { lab, list } = pieces(m, W, H), filled = new Int32Array(list.length); if (way.sheet) for (let i = 0; i < m.length; i++) if (m[i] && !ink[i]) filled[lab[i]]++;
+  for (let i = 0; i < m.length; i++) if (m[i]) { const c = list[lab[i]]; const w = c.x1 - c.x0, h = c.y1 - c.y0, long = Math.max(w, h); if (way.sheet ? long < px(90) || (long < px(800) && Math.min(w, h) > px(200)) || (long < px(600) && filled[c.id] < c.n * 0.4) : long < px(450)) m[i] = 0; }   // on a sheet, a sink is a small square of double lines
   return { wall: m, ink };
 }
 
