@@ -28,10 +28,11 @@ export function fillHollow(ink, W, H, mm) {
 /** Walls on a black and white sheet: two lines with clear paper between them. That paper is shut in on all sides and narrow
  *  everywhere, unlike a room. Two such strips side by side are the panes of a window, and one with a door swinging from its
  *  end is a doorway with its threshold drawn: both are left open. label: finds the connected parts of a mask; far: distance. */
-export function sheetWalls(ink, W, H, mm, label, far) {
+export function sheetWalls(ink, g, W, H, mm, label, far) {
   const px = (v) => v / mm, paper = new Uint8Array(W * H), out = ink.slice(); for (let i = 0; i < paper.length; i++) paper[i] = ink[i] ? 0 : 1;
   const { lab, list } = label(paper, W, H), deep = new Float32Array(list.length), dist = far(ink, W, H); for (let i = 0; i < lab.length; i++) if (dist[i] > deep[lab[i]]) deep[lab[i]] = dist[i];
-  const strips = list.filter((c) => c && deep[c.id] * mm > 12 && deep[c.id] * mm < 175 && Math.max(c.x1 - c.x0, c.y1 - c.y0) * mm > 40);
+  const tone = new Float64Array(list.length); for (let i = 0; i < lab.length; i++) tone[lab[i]] += g[i]; const air = lab[0] ? tone[lab[0]] / list[lab[0]].n : 255;   // walls filled with grey are read another way
+  const strips = list.filter((c) => c && tone[c.id] / c.n > air - 22 && deep[c.id] * mm > 12 && deep[c.id] * mm < 175 && Math.max(c.x1 - c.x0, c.y1 - c.y0) * mm > 40);
   for (const c of strips) { c.w = c.x1 - c.x0 + 1; c.h = c.y1 - c.y0 + 1; c.full = c.n > c.w * c.h * 0.82; c.across = c.w >= c.h; c.long = Math.max(c.w, c.h); c.thick = Math.min(c.w, c.h); }
   const bars = strips.filter((c) => c.full && c.long > c.thick * 1.6), skip = new Set();
   for (const a of bars) for (const b of bars) {
@@ -80,7 +81,7 @@ export function findWays(wall, g, W, H, mm) {
     const thin = (a, b, along) => { const d = along ? da : db, p = at(a, b); if (a < 3 || b < 3 || a > A - 4 || b > B - 4) return false; const v = Math.min(g[p], g[p + d]), l = Math.max(g[p - d], g[p - 2 * d]), r = Math.max(g[p + 2 * d], g[p + 3 * d]); return v < 240 && Math.min(l, r) - v > 5 && Math.max(l, r) - v > 14; };
     /** How much of the stretch, as a share, a line at a covers. */
     const cover = (a, lo, hi) => { let hit = 0, n = 0; for (let t = lo + 2; t < hi - 1; t += 2) { n++; if (thin(a, t, true)) hit++; } return n ? hit / n : 0; };
-    const found = stretches(wall, W, H, horiz, px(480), px(5600), slack), loose = stretches(wall, W, H, horiz, px(480), px(1200), Math.max(3, Math.round(px(60))));
+    const found = stretches(wall, W, H, horiz, px(480), px(5600), slack), loose = stretches(wall, W, H, horiz, px(480), px(1450), Math.max(3, Math.round(px(60))));
     const roomy = (a, s) => { // more room on this side than in the gap itself
       if (a < 0 || a >= A) return true; const n = s.hi - s.lo + 1; let best = 0;
       for (const t of [0.5, 0.25, 0.75]) { const m = Math.round(s.lo + n * t); if (wall[at(a, m)]) continue; let lo = m, hi = m; while (lo > 0 && !wall[at(a, lo - 1)]) lo--; while (hi < B - 1 && !wall[at(a, hi + 1)]) hi++; best = Math.max(best, hi - lo + 1); }
@@ -92,7 +93,6 @@ export function findWays(wall, g, W, H, mm) {
     const held = (s, side, depth = 0) => {
       const mid = (s.from + s.last) >> 1; let t = side < 0 ? s.lo - 1 : s.hi + 1, n = 0; for (let i = 0; i <= slack && t >= 0 && t < B && !wall[at(mid, t)]; i++) t += side;
       for (; t >= 0 && t < B && wall[at(mid, t)]; t += side, n++) { if (n > px(260)) return true; let lo = mid, hi = mid; while (lo > 0 && wall[at(lo - 1, t)]) lo--; while (hi < A - 1 && wall[at(hi + 1, t)]) hi++; if (s.from - lo > px(280) || hi - s.last > px(280)) return true; }
-      if (depth < 4 && n) for (let k = 0, u = t; k <= px(500) && u >= 0 && u < B; k++, u += side) if (wall[at(mid, u)]) return held({ ...s, lo: side < 0 ? u + 1 : s.lo, hi: side < 0 ? s.hi : u - 1 }, side, depth + 1);   // a cupboard set into the wall right beside the doorway
       const beyond = depth < 4 && found.find((o) => o !== s && o.from <= mid && o.last >= mid && Math.abs((side < 0 ? o.hi : o.lo) - t) <= 2); return !!beyond && held(beyond, side, depth + 1);
     };
     /** A door leaf at right angles to the gap, at one of its ends, or the two halves of a folding door. */
