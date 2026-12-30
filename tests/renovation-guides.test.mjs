@@ -27,6 +27,8 @@ test('renovation guides are discoverable and publication-ready', async () => {
     assert.ok(home.includes(`href="${path}"`), `the home page links to ${path}`);
     assert.match(page, /<link rel="stylesheet" href="\.\.\/assets\/site\/guide\.css">/, `${path} uses the current site style`);
     assert.doesNotMatch(page, /<x-dc>|support\.js|S\$\s?\d/, `${path} carries the old page shell or a price`);
+    // instant designs are not checked by a person, so the check is promised only for a design request
+    assert.doesNotMatch(page, /checks every design/i, path);
     assert.doesNotMatch(page, /pick (?:your )?rooms and trades|choose (?:your )?rooms and trades/i, `${path} describes the retired enquiry form`);
     assert.match(manifest, new RegExp(`^${path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'm'), path);
     assert.match(sitemap, new RegExp(`https://homeandme\\.sg/${path.replace(/ /g, '%20').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`), path);
@@ -56,7 +58,7 @@ test('concept guides describe 3D as the live request page does, and keep its lim
   ]);
   assert.match(await read('journey/check.html'), /We read your floor plan and build your flat in 3D\./);
   for (const page of pages) {
-    assert.match(page, /We read your floor plan and build your flat in 3D, and a designer checks every design/);
+    assert.match(page, /When you send a request, we read your floor plan and build your flat in 3D, and a designer checks the design/);
     assert.doesNotMatch(page, /still in development|3D is live today/i);
     assert.match(page, /not a measured record of your flat|not a claim that a 3D concept is an exact or measured model/);
     assert.match(page, /not a construction document/);
