@@ -4,14 +4,14 @@ import { existsSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import vm from 'node:vm';
 
-import { edgesOf, findPlans, readPlan } from '../journey/instant/read-plan.js';
+import { distanceTo, edgesOf, findPlans, pieces, readPlan, within } from '../journey/instant/read-plan.js';
 import { buildWalls, furnish, rectOf, viewpoints } from '../journey/instant/layout.js';
 import { cutRoom, joinRooms, removeRoom, resize, setKind } from '../journey/instant/edit.js';
 import { LOOKS } from '../journey/instant/looks.js';
 import { sampleFlat } from '../journey/instant/sample.js';
 
 const read = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
-const OWN = ['app.js', 'edit.js', 'finishes.js', 'layout.js', 'looks.js', 'model.js', 'pages.js', 'read-plan.js', 'reader.js', 'sample.js', 'view.js'];
+const OWN = ['app.js', 'doorways.js', 'edit.js', 'finishes.js', 'layout.js', 'looks.js', 'model.js', 'names.js', 'pages.js', 'read-plan.js', 'reader.js', 'sample.js', 'view.js'];
 const site = { window: {} }; site.window.window = site.window; vm.runInNewContext(read('journey/products.js'), { window: site.window, document: undefined });
 const J = site.window.HNM_JOURNEY;
 
@@ -35,6 +35,15 @@ test('printed names win, but a kitchen printed inside the living room does not r
 });
 test('an empty page gives a plain "no", not an error', () => {
   const rgba = new Uint8ClampedArray(400 * 300 * 4).fill(255); assert.deepEqual(findPlans(rgba, 400, 300), []); assert.equal(readPlan(rgba, 400, 300, {}).ok, false);
+});
+
+test('the quick picture tools agree with counting it out the slow way', () => {
+  const W = 37, H = 29; let s = 5; const mask = Uint8Array.from({ length: W * H }, () => { s = (s * 1103515245 + 12345) & 0x7fffffff; return (s >> 16) % 23 ? 0 : 1; });
+  const ink = [...mask.keys()].filter((p) => mask[p]), slow = Float32Array.from(mask, (_, p) => Math.sqrt(Math.min(...ink.map((q) => (p % W - q % W) ** 2 + (((p / W) | 0) - ((q / W) | 0)) ** 2)))); assert.deepEqual(distanceTo(mask, W, H), slow);
+  for (const r of [1, 1.2, 2.5, 5, 7.07, 40]) { const near = Uint8Array.from(slow, (d) => (d <= r ? 1 : 0)); assert.deepEqual(within(mask, W, H, r, 1, 1), near, `within ${r}`); assert.deepEqual(within(mask.map((v) => 1 - v), W, H, r, 0, 0), near.map((v) => 1 - v), `clear of ${r}`); }
+  assert.ok(within(new Uint8Array(W * H), W, H, 5, 1, 1).every((v) => v === 0), 'an empty page has nothing near');
+  // a U and a ring: arms that only meet further down are still one piece, counted from the top of the page
+  const art = ['1010111', '1010101', '1110111'], { list, lab } = pieces(Uint8Array.from(art.join(''), Number), 7, 3); assert.deepEqual(list.slice(1).map((c) => [c.n, c.x0, c.y0, c.x1, c.y1]), [[7, 0, 0, 2, 2], [8, 4, 0, 6, 2]]); assert.equal(lab[2], 1); assert.equal(lab[8], 0);
 });
 
 test('every theme furnishes the flat without blocking doors or standing pieces inside each other', () => {

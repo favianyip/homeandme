@@ -29,12 +29,14 @@ journey/products.js
 journey/journey.css
 journey/instant.html
 journey/instant/app.js
+journey/instant/doorways.js
 journey/instant/edit.js
 journey/instant/finishes.js
 journey/instant/instant.css
 journey/instant/layout.js
 journey/instant/looks.js
 journey/instant/model.js
+journey/instant/names.js
 journey/instant/pages.js
 journey/instant/read-plan.js
 journey/instant/reader.js

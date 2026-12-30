@@ -12,7 +12,7 @@ const boxOf = (p) => { const s = p.turn % 180 === 0, w = (s ? p.w : p.d) / 2, d 
 
 /** The floor between the TV and the sofa. People watching should not have others walking through. */
 export function watching(items) {
-  const tv = items.find((i) => i.type === 'tv' || i.type === 'library'), sofa = items.find((i) => i.type === 'sofa' && tv && i.room === tv.room); if (!sofa) return null;
+  const tv = items.find((i) => i.type === 'tv') || items.find((i) => i.type === 'library' && i.tv), sofa = items.find((i) => i.type === 'sofa' && tv && i.room === tv.room); if (!sofa) return null;
   const a = boxOf(tv), b = boxOf(sofa), k = tv.turn % 180 === 0 ? 0 : 1, q = [0, 0, 0, 0], n = 1 - k;
   q[k] = Math.max(a[k], b[k]); q[k + 2] = Math.min(a[k + 2], b[k + 2]); q[n] = Math.min(a[n + 2], b[n + 2]); q[n + 2] = Math.max(a[n], b[n]); return q;
 }

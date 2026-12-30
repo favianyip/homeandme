@@ -36,7 +36,10 @@ export class DesignView {
   /* ---------- cameras ---------- */
   overview(keep = false) {
     const from = this.mode; this.mode = 'overview'; this.at = null; this.orbit.enabled = true; this.camera.fov = 32; this.camera.near = 0.5; this.model.ceiling.visible = this.model.outside.visible = false; this.scene.background = new Color('#efece5');
-    if (!keep || from !== 'overview') { const wide = Math.min(1, this.camera.aspect * 0.95), far = (this.reach * 0.8) / Math.tan(MathUtils.degToRad(16)) / wide; this.orbit.target.copy(this.mid); this.camera.position.copy(this.mid).add(new Vector3(0.12, 1, 0.55).normalize().multiplyScalar(far)); this.orbit.minDistance = 3; this.orbit.maxDistance = far * 1.5; }
+    if (!keep || from !== 'overview') { const way = new Vector3(0.12, 1, 0.55).normalize(), [a, b, c, d] = this.model.box, ends = [0, 2.6].flatMap((h) => [[a, b], [c, b], [a, d], [c, d]].map(([x, z]) => new Vector3(x, h, z))); let far = this.reach; this.orbit.target.copy(this.mid);
+      // step back until every corner of the flat is on the picture, above the row of room buttons
+      this.camera.updateProjectionMatrix(); for (let i = 0; i < 80; i++, far *= 1.04) { this.camera.position.copy(this.mid).addScaledVector(way, far); this.camera.lookAt(this.mid); this.camera.updateMatrixWorld(); if (ends.every((p) => { const q = p.clone().project(this.camera); return Math.abs(q.x) < 0.95 && q.y < 0.93 && q.y > -0.8; })) break; }
+      this.orbit.minDistance = 3; this.orbit.maxDistance = far * 1.5; }
     this.camera.updateProjectionMatrix(); this.orbit.update(); this.setLight(); this.stir();
   }
   enter(roomId) {

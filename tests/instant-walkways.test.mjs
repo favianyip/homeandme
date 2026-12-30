@@ -54,3 +54,40 @@ test('customers are told in plain words when a way is narrow or something was le
 test('the walkway code is public and sends nothing', () => {
   assert.ok(readFileSync(new URL('../deploy/public-pages.txt', import.meta.url), 'utf8').includes('journey/instant/walkways.js\n')); assert.doesNotMatch(readFileSync(new URL('../journey/instant/walkways.js', import.meta.url), 'utf8'), /\bfetch\(|XMLHttpRequest|sendBeacon|WebSocket|https?:/);
 });
+/* 29 Dec 2026: the four themes are four different layouts of one flat. */
+test('the four themes put the TV, sofa and table in different places, and the kitchen pipes stay', () => {
+  const near = (a, b) => a && b && a.turn === b.turn && Math.hypot(a.x - b.x, a.y - b.y) < 400;
+  for (const [make, least] of [[sampleFlat, 2], [smallFlat, 1]]) { // a 3 m wide living room has only two walls for a TV
+    const all = THEMES.map((theme) => { const items = furnish(make(), theme); return { items, of: (type) => items.find((i) => i.type === type) }; });
+    for (let a = 0; a < 4; a++) for (let b = a + 1; b < 4; b++) assert.ok(['tv', 'sofa', 'dining'].filter((t) => !(near(all[a].of(t), all[b].of(t)) || (!all[a].of(t) && !all[b].of(t)))).length >= least, `themes ${a + 1} and ${b + 1} look alike`);
+    for (const p of all) assert.deepEqual(p.items.filter((i) => i.type === 'counter' || i.type === 'wc').map((i) => [i.x, i.y, i.turn]), all[0].items.filter((i) => i.type === 'counter' || i.type === 'wc').map((i) => [i.x, i.y, i.turn]), 'sink, hob and toilet stay in place');
+  }
+});
+test('a double bed outside the main bedroom can be reached from both sides', () => {
+  for (const theme of THEMES) { const flat = sampleFlat(), items = furnish(flat, theme); for (const b of items.filter((i) => i.type === 'bed' && i.double && flat.rooms.find((r) => r.id === i.room).kind === 'bedroom')) {
+    const r = flat.rooms.find((q) => q.id === b.room).rects, q = rectOf(b), along = b.turn % 180 === 0 ? [q[0] - Math.min(...r.map((k) => k[0])), Math.max(...r.map((k) => k[2])) - q[2]] : [q[1] - Math.min(...r.map((k) => k[1])), Math.max(...r.map((k) => k[3])) - q[3]]; assert.ok(Math.min(...along) >= 499, `theme ${theme}: ${along}`); } }
+});
+test('layout 4 puts the long side of the table against a side wall, not on the TV wall, where the room allows it', () => {
+  const flat = sampleFlat(), items = furnish(flat, 4), tv = items.find((i) => i.type === 'tv'), table = items.find((i) => i.type === 'dining');
+  assert.ok(table.wall, 'the table stands against a wall'); assert.notEqual(table.turn % 180, tv.turn % 180);
+  const q = rectOf(table), rects = flat.rooms.find((r) => r.id === table.room).rects, at = { 0: [q[1], 1], 90: [q[0], 0], 180: [q[3], 3], 270: [q[2], 2] }[table.turn];
+  assert.ok(rects.some((k) => Math.abs(k[at[1]] - at[0]) < 5), 'its back touches the wall');
+});
+/* 31 Dec 2026: full-height curtains, a table at the window in layout 2, built-in cupboards without gaps. */
+test('full-height curtains hang at living room and bedroom windows, and nothing stands in them', () => {
+  for (const make of [sampleFlat, smallFlat]) for (const theme of THEMES) {
+    const flat = make(), items = furnish(flat, theme), curtains = items.filter((i) => i.type === 'curtain'), wide = flat.windows.filter((w) => w.to - w.from > 700 && ['living', 'main', 'bedroom', 'study'].includes(flat.rooms.find((r) => r.id === w.room).kind));
+    assert.equal(curtains.length, wide.length); for (const c of curtains) { assert.equal(c.h, 2600); for (const i of items) if (!i.flat && i.room === c.room) assert.ok(!meet(rectOf(c), rectOf(i)), `theme ${theme}: ${i.type} stands in the curtains`); }
+  }
+});
+test('layout 2 dines at the window, with a picture on the bare wall', () => {
+  const flat = sampleFlat(), items = furnish(flat, 2), table = items.find((i) => i.type === 'dining'), q = rectOf(table), win = flat.windows.filter((w) => w.room === table.room);
+  assert.equal(table.seats, 3); assert.equal(items.filter((i) => i.type === 'chair' && Math.hypot(i.x - table.x, i.y - table.y) < 1200).length >= 3, true);
+  assert.ok(win.some((w) => (w.dir === 'x' ? Math.min(Math.abs(q[1] - w.at), Math.abs(q[3] - w.at)) : Math.min(Math.abs(q[0] - w.at), Math.abs(q[2] - w.at))) < 160), 'the table is at the window');
+  const art = items.find((i) => i.type === 'art-panel'); assert.ok(art && art.room === table.room);
+});
+test('a room drawn as overlapping rectangles is not counted twice, so nothing stands in a wall', () => {
+  const flat = smallFlat(); flat.rooms[0].rects = [[3200, 100, 6200, 5300], [3200, 4000, 4900, 7900]];
+  const inside = (x, y) => flat.rooms[0].rects.some((k) => x >= k[0] && x <= k[2] && y >= k[1] && y <= k[3]);
+  for (const theme of THEMES) for (const i of furnish(flat, theme).filter((k) => k.room === 'a' && !k.flat)) { const q = rectOf(i); for (const [x, y] of [[q[0], q[1]], [q[2], q[1]], [q[0], q[3]], [q[2], q[3]]]) assert.ok(inside(x + (x < i.x ? 5 : -5), y + (y < i.y ? 5 : -5)), `theme ${theme}: ${i.type} stands in a wall`); }
+});

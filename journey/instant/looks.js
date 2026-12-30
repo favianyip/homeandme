@@ -8,7 +8,7 @@ const L = (name, wall, floor, wood, front, top, sofa, accent, metal, feature, mo
 const BLACK = '#26252a', BRASS = '#b48a4a', STEEL = '#b9bbbd', WHITE = '#f3f1ec';
 
 export const LOOKS = {
-  'minimalist': L('Minimalist', '#f2f0eb', ['tile', '#d9d5cd'], '#cdb496', '#efece6', ['stone', '#e6e3dd'], '#cfcac0', '#8d8a82', STEEL, ['plain', '#dfdad0']),
+  'minimalist': L('Minimalist', '#e4dacb', ['tile', '#cfc6b8'], '#86603f', '#c8bcae', ['stone', '#e3dbce'], '#cbbfae', '#75665a', '#6e5a48', ['plain', '#cbbda9'], { rug: '#b3a48f', curtain: '#c4b299', bed: '#e8dfd0', bath: ['tile', '#e4dfd6'] }),
   'industrial': L('Industrial', '#c9c6c1', ['screed', '#9c9994'], '#7d5b41', '#3d3c3e', ['screed', '#7f7c78'], '#7a4b32', '#b5622f', BLACK, ['screed', '#8f8b86'], { rug: '#6f6a66', curtain: '#8b8680', bed: '#b9b4ac', bath: ['tile', '#8b8986'] }),
   'modern-classic': L('Modern Classic', '#efeae1', ['herring', '#b8946c'], '#8a6446', '#e9e3d7', ['marble', '#f1eee9'], '#d8cdbb', '#3d5566', BRASS, ['panel', '#e6dfd2'], { rug: '#cfc6b7', bath: ['marble', '#eeebe6'] }),
   'muji': L('Muji', '#f3eee4', ['plank', '#d2b48c'], '#d0ad82', '', ['stone', '#e8e2d6'], '#d9cfbd', '#a08a6b', STEEL, ['plain', '#e8dfcf'], { rug: '#e3d9c6' }),
