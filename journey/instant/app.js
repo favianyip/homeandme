@@ -10,7 +10,7 @@ const $ = (id) => document.getElementById(id), J = window.HNM_JOURNEY, FLOW = wi
 const SHORT = { living: 'Living', main: 'Main bedroom', kitchen: 'Kitchen', bedroom: 'Bedroom', study: 'Study', bath: 'Bathroom', yard: 'Yard', balcony: 'Balcony' };
 const TINT = { living: '#e8c98f', kitchen: '#e2a58b', main: '#9fb8c9', bedroom: '#b7cbd6', bath: '#8fc3bd', shelter: '#b9b3ab', yard: '#c3cf9f', study: '#cdb8d6', balcony: '#a9cf9f', hall: '#efe0bd', store: '#cfc7bd' };
 // what each theme does in the 3D model
-const NOTES = ['Sofa facing a long, low TV console, with open floor between.', 'A full-height feature wall, a curved sofa and a round rug.', 'A bigger dining table with a bench, and a low platform bed.', 'A wall of shelves around the TV, and a desk to work at.'];
+const NOTES = ['Sofa facing a long, low TV console, with open floor between.', 'A full-height feature wall on another side, a curved sofa, a small table at the window where it fits, and open kitchen shelves.', 'A dining corner with a fixed bench, a small lounge, and a breakfast bar or island where it fits.', 'A slim TV with shelves or a desk beside it, the sofa set free of the window, and tall kitchen cupboards.'];
 const S = { file: null, pages: [], page: 0, found: new Map(), crop: null, flat: null, picture: null, chosen: null, past: [], look: 'scandinavian', theme: 1, view: null };
 
 /* ---------- moving between the steps ---------- */
@@ -35,13 +35,14 @@ async function take(file) {
   busy('Opening your plan'); await paint();
   try { S.pages = await openPlan(file); } catch (e) { return problem({ type: 'Please choose a PDF, JPG or PNG of your floor plan.', size: 'That file is larger than 25 MB. Please choose a smaller one.' }[e.code] || 'We could not open that file. Please try another copy of your floor plan.'); }
   S.found.clear(); S.crop = null; busy(S.pages.length > 1 ? 'Looking for floor plans' : 'Finding your flat'); let best = null;
-  // a page with several drawn plans is where flat layouts are shown, so it opens first
-  try { for (let i = 0; i < S.pages.length; i++) { const list = await plansOn(i), sure = list.filter((q) => q.sure).length, rank = [sure, list.length ? list[0].score : 0]; if (list.length && (!best || rank[0] > best.rank[0] || (rank[0] === best.rank[0] && rank[1] > best.rank[1]))) best = { rank, page: i }; } } catch (e) { /* the customer can still draw the box */ }
+  // a page with several drawn plans is where flat layouts are shown, so it opens first. Only when no page has a sure plan does the search go further
+  const look = async (hard) => { for (let i = 0; i < S.pages.length; i++) { const list = await plansOn(i, hard), rank = [list.filter((q) => q.sure).length, list.length ? list[0].score : 0]; if (list.length && (!best || rank[0] > best.rank[0] || (rank[0] === best.rank[0] && rank[1] > best.rank[1]))) best = { rank, page: i }; } };
+  try { if (S.pages.length === 1) await look('grow'); else { await look(false); if (!best || !best.rank[0]) await look(true); else await plansOn(best.page, 'grow'); } } catch (e) { /* the customer can still draw the box */ }
   S.page = best ? best.page : 0; const list = S.found.get(S.page) || [];
   if (S.pages.length === 1 && list.length === 1 && list[0].sure) return read(list[0]); busy(''); showPage();
 }
 /** Plans on one page, in the page's own measure. */
-async function plansOn(i) { if (S.found.has(i)) return S.found.get(i); const p = S.pages[i], pic = await p.draw([0, 0, p.w, p.h], p.h > p.w ? (1000 * p.h) / p.w : 1000), k = p.w / pic.width; let list = (await ask('find', pic)).map((b) => ({ x: b.x * k, y: b.y * k, w: b.w * k, h: b.h * k, score: b.score, sure: b.sure })); if (list.some((b) => b.sure)) list = list.filter((b) => b.sure); S.found.set(i, list); return list; }
+async function plansOn(i, hard) { if (S.found.has(i) && !hard) return S.found.get(i); const p = S.pages[i], pic = await p.draw([0, 0, p.w, p.h], p.h > p.w ? (1000 * p.h) / p.w : 1000), k = p.w / pic.width; let list = (await ask('find', pic, { hard })).map((b) => ({ x: b.x * k, y: b.y * k, w: b.w * k, h: b.h * k, score: b.score, sure: b.sure })); if (list.some((b) => b.sure)) list = list.filter((b) => b.sure); S.found.set(i, list); return list; }
 
 /* ---------- 2. which plan ---------- */
 async function showPage() {

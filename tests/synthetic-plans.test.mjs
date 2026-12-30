@@ -53,3 +53,11 @@ test('black and white sheets and older flats are read too', () => {
   const sheets = [21, 65, 68].map((n) => trial(n)), resale = [6, 33, 60].map((n) => trial(n)), part = (l, a, b) => l.reduce((t, r) => t + Number(r[a]), 0) / l.reduce((t, r) => t + r[b], 0);
   assert.ok(part(sheets, 'found', 'rooms') >= 0.85, 'rooms on sheets'); assert.ok(part(resale, 'named', 'rooms') >= 0.9, 'names in resale flats'); assert.ok(resale.filter((r) => r.front).length >= 2, 'main door of resale flats');
 });
+test('the whole plan is found on the page in every drawing style, grey walls and black and white sheets too', async () => {
+  const { findPlans } = await import('../journey/instant/read-plan.js'); let whole = 0; const count = 15;
+  for (let n = 300; n < 345; n += 3) { // three flats in each of the five styles
+    const { flat, pic } = sample(n), all = flat.rooms.flatMap((r) => r.rects), at = (v, k) => v / pic.mmPerPx + pic.origin[k], t = [at(Math.min(...all.map((q) => q[0])), 0), at(Math.min(...all.map((q) => q[1])), 1), at(Math.max(...all.map((q) => q[2])), 0), at(Math.max(...all.map((q) => q[3])), 1)], [b] = findPlans(pic.rgba, pic.W, pic.H, { hard: 'grow' });
+    if (b && b.x <= t[0] + 8 && b.y <= t[1] + 8 && b.x + b.w >= t[2] - 8 && b.y + b.h >= t[3] - 8) whole++;
+  }
+  assert.ok(whole >= 13, `${whole} of ${count} plans found whole`);
+});
