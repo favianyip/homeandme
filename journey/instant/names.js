@@ -55,7 +55,7 @@ function suits(q, kind, sqm) {
   if (kind === 'shelter') s += (dark ? 0.5 : -2.5) + (q.thick - 0.6) * 4 - (q.thick < 0.52 ? 1.5 : 0);   // a shelter has thick walls all round, a store has not
   if (kind === 'bath') s += q.light > 1300 ? -2.5 : q.thick > 0.8 ? -0.5 : 0;
   if (kind === 'store') s += -0.8 + (dark ? 0 : -1.5);
-  if (kind === 'balcony') s += (q.light > 1200 ? 0 : -0.4) + (q.broad ? 0.4 : -2);   // its open side may be drawn as a low wall
+  if (kind === 'balcony') s += (q.light > 1200 ? 0 : -0.4) + (q.broad ? 1.4 : -3.5) - (q.area < 2 ? 2 : 0);   // its open side may be drawn as a low wall
   if (kind === 'hall') s += -0.3 + (q.light > 700 ? -1.5 : 0) + (q.next.length + q.out > 1 ? 0.5 : -2);
   if (q.out) s += kind === 'living' ? 1.6 : kind === 'hall' ? 1.2 : kind === 'kitchen' ? -2 : -4;
   const ways = q.next.length;
@@ -85,6 +85,7 @@ function judge({ rooms, links, sqm }) {
     // water pipes run together: a bathroom has another bathroom, the kitchen or the yard behind one of its walls. A bedroom has one bathroom of its own
     let ensuite = false, behind = 0;
     rooms.forEach((q, i) => {
+      if (['living', 'kitchen', 'hall', 'shelter'].includes(kinds[i]) && q.next.length && !q.out && q.next.every((j) => kinds[j] === 'main' || kinds[j] === 'bedroom')) s -= 4;   // nobody walks through a bedroom to reach these
       if (kinds[i] === 'bath' && q.near && !q.near.some((j) => PIPED.includes(kinds[j]))) s -= 1.6;
       if (kinds[i] === 'main') ensuite ||= q.next.some((j) => kinds[j] === 'bath'); if (kinds[i] === 'kitchen') { const n = q.next.filter((j) => kinds[j] === 'bath').length; if (n > 1) behind = 1.2 * n; }
       if (kinds[i] === 'main' && q.next.reduce((t, j) => t + (kinds[j] === 'bath'), 0) > 1) s -= 3;
