@@ -107,8 +107,10 @@ export function toGray(rgba, W, H) {
 
 /* ---------- where is the plan on the page ---------- */
 
-/** Boxes on a page that look like floor plans, best first. Input: a page about 1000 px wide. */
-export function findPlans(rgba, W, H) {
+/** Boxes on a page that look like floor plans, best first. Input: a page about 1000 px wide. `hard` looks further, for plans with
+ *  grey or thin walls. It also takes tables and leaflets for plans, so ask for all it finds only when no page gives a sure box without
+ *  it. 'grow' keeps to the boxes of the first look, and only swaps one that holds a part of a plan for the whole of it. */
+export function findPlans(rgba, W, H, { hard = false } = {}) {
   const g = toGray(rgba, W, H), size = (b) => b.w * b.h, inside = (a, b) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y)) / size(a);
   const grey = (i) => { const r = rgba[i * 4], v = rgba[i * 4 + 1], u = rgba[i * 4 + 2]; return g[i] < 185 && Math.max(r, v, u) - Math.min(r, v, u) < 30; }; // a wall, not a timber floor
   // two halves of one plan hang together by thin lines, such as a window; two plans side by side do not
@@ -118,14 +120,16 @@ export function findPlans(rgba, W, H) {
   };
   // black walls first; then plans whose walls are partly grey, and sheets that draw a wall as two thin lines
   let out = plansIn((i) => g[i] < 90, 1.2, rgba, W, H);
-  for (const [ink, least] of [[grey, 1.2], [(i) => g[i] < 170, 0]]) for (const b of plansIn(ink, least, rgba, W, H)) {
+  const only = hard === 'grow' && out.some((o) => o.sure);
+  if (hard) for (const [ink, least] of [[grey, 1.2], [(i) => g[i] < 170, 0]]) for (const b of plansIn(ink, least, rgba, W, H, true)) {
     const mine = out.filter((o) => inside(o, b) > 0.8), covered = out.some((o) => inside(b, o) > 0.7);
     if (covered || (mine.filter((o) => o.sure || size(o) > size(b) * 0.2).length > 1 && !linked(mine, b)) || (mine.some((o) => o.sure) && size(b) < 1.3 * Math.max(...mine.map(size)))) continue; // two plans side by side stay two
+    if (only && (!mine.some((o) => o.sure) || size(b) < 1.5 * Math.max(...mine.map(size)) || !linked(mine, b))) continue;
     out = [...out.filter((o) => !mine.includes(o)), b];
   }
   return out.sort((a, b) => b.sure - a.sure || b.score - a.score);
 }
-function plansIn(ink0, least, rgba, W, H) {
+function plansIn(ink0, least, rgba, W, H, further = false) {
   const dark = new Uint8Array(W * H);
   for (let i = 0; i < dark.length; i++) dark[i] = ink0(i) ? 1 : 0;
   const thick = least ? open(dark, W, H, least) : dark;
@@ -146,7 +150,7 @@ function plansIn(ink0, least, rgba, W, H) {
     }
   }
   // doorways and windows break the outline into parts: join the parts that overlap or almost touch
-  const frame = (c) => c.x1 - c.x0 > W * 0.85 && c.y1 - c.y0 > H * 0.85 && rows[c.id].size + cols[c.id].size < 16; // a border around the page
+  const frame = (c) => further && c.x1 - c.x0 > W * 0.85 && c.y1 - c.y0 > H * 0.85 && rows[c.id].size + cols[c.id].size < 16; // a border around the page
   let parts = list.filter((c) => c && !frame(c) && rows[c.id].size + cols[c.id].size >= 3 && ink[c.id] / Math.max(1, (c.x1 - c.x0) * (c.y1 - c.y0)) < 0.8)
     .map((c) => ({ x0: c.x0, y0: c.y0, x1: c.x1, y1: c.y1, ink: ink[c.id], r: rows[c.id].size, c: cols[c.id].size }));
   for (let again = true; again;) {

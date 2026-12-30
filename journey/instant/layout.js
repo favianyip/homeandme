@@ -509,12 +509,14 @@ export function viewpoints(flat, items) {
     const heroes = mine.filter((i) => ({ living: ['sofa', 'tv', 'library'], kitchen: ['counter', 'island'], bath: ['vanity', 'wc', 'shower'] }[kind] || ['bed', 'desk']).includes(i.type)), suns = flat.windows.filter((w) => w.room === room.id).map((w) => (w.dir === 'x' ? [(w.from + w.to) / 2, w.at] : [w.at, (w.from + w.to) / 2]));
     const see = (x, y, a) => { const c = Math.cos(a), d = Math.sin(a); let k = 100; for (; k < 6000; k += 100) { const px = x + c * k, py = y + d * k; if (!inRects(all, px, py) || inRects(tall, px, py)) break; } return k; };
     const shown = (x, y, a, i) => { const dx = i.x - x, dy = i.y - y, d = Math.hypot(dx, dy); if (d < 700) return 0; const off = Math.abs(Math.atan2(Math.sin(Math.atan2(dy, dx) - a), Math.cos(Math.atan2(dy, dx) - a))); return off < half && see(x, y, Math.atan2(dy, dx)) > d - Math.max(i.w, i.d) / 2 - 150 ? 1 : 0; };
+    // a TV or a shelf seen along its wall shows nothing: full marks from the front, none from the side
+    const facing = (x, y, i) => { if (!['tv', 'library', 'counter'].includes(i.type)) return 1; const f = rel({ x: 0, y: 0, turn: i.turn }, 0, 1), d = Math.hypot(x - i.x, y - i.y) || 1; return Math.max(-0.5, Math.min(1, (((x - i.x) * f.x + (y - i.y) * f.y) / d - 0.2) * 2)); };
     let best = null;
     for (const q of all) for (let x = q[0] + 150; x <= q[2] - 150; x += 250) for (let y = q[1] + 150; y <= q[3] - 150; y += 250) {
       const spot = [x - 150, y - 150, x + 150, y + 150]; if (solid.some((r) => meet(spot, r, 100))) continue; const over = low.some((r) => meet(spot, r)) ? 900 : 0;
       for (let n = 0; n < 16; n++) {
         const a = (n * Math.PI) / 8, reach = Array.from({ length: rays }, (_, i) => see(x, y, a + (i / (rays - 1) - 0.5) * 2 * half)); if (reach[4] < 1200) continue;
-        const open = reach.reduce((t, v) => t + v, 0) / rays, tight = Math.min(reach[0], reach[rays - 1]), found = heroes.reduce((t, i, j) => t + shown(x, y, a, i) * (j ? 700 : 1000), 0), light = suns.some(([wx, wy]) => shown(x, y, a, { x: wx, y: wy, w: 600, d: 600 })) ? 500 : 0;
+        const open = reach.reduce((t, v) => t + v, 0) / rays, tight = Math.min(reach[0], reach[rays - 1]), found = heroes.reduce((t, i, j) => t + shown(x, y, a, i) * facing(x, y, i) * (j ? 700 : 1000), 0), light = suns.some(([wx, wy]) => shown(x, y, a, { x: wx, y: wy, w: 600, d: 600 })) ? 500 : 0;
         const s = open + Math.min(tight, 1600) - reach.filter((v) => v < 1000).length * 350 + found + light - over; if (!best || s > best.s) best = { s, x, y, tx: x + Math.cos(a) * 1000, ty: y + Math.sin(a) * 1000 };
       }
     }
