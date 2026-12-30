@@ -73,3 +73,21 @@ test('layout 4 puts the long side of the table against a side wall, not on the T
   const q = rectOf(table), rects = flat.rooms.find((r) => r.id === table.room).rects, at = { 0: [q[1], 1], 90: [q[0], 0], 180: [q[3], 3], 270: [q[2], 2] }[table.turn];
   assert.ok(rects.some((k) => Math.abs(k[at[1]] - at[0]) < 5), 'its back touches the wall');
 });
+/* 31 Dec 2026: full-height curtains, a table at the window in layout 2, built-in cupboards without gaps. */
+test('full-height curtains hang at living room and bedroom windows, and nothing stands in them', () => {
+  for (const make of [sampleFlat, smallFlat]) for (const theme of THEMES) {
+    const flat = make(), items = furnish(flat, theme), curtains = items.filter((i) => i.type === 'curtain'), wide = flat.windows.filter((w) => w.to - w.from > 700 && ['living', 'main', 'bedroom', 'study'].includes(flat.rooms.find((r) => r.id === w.room).kind));
+    assert.equal(curtains.length, wide.length); for (const c of curtains) { assert.equal(c.h, 2600); for (const i of items) if (!i.flat && i.room === c.room) assert.ok(!meet(rectOf(c), rectOf(i)), `theme ${theme}: ${i.type} stands in the curtains`); }
+  }
+});
+test('layout 2 dines at the window, with a picture on the bare wall', () => {
+  const flat = sampleFlat(), items = furnish(flat, 2), table = items.find((i) => i.type === 'dining'), q = rectOf(table), win = flat.windows.filter((w) => w.room === table.room);
+  assert.equal(table.seats, 3); assert.equal(items.filter((i) => i.type === 'chair' && Math.hypot(i.x - table.x, i.y - table.y) < 1200).length >= 3, true);
+  assert.ok(win.some((w) => (w.dir === 'x' ? Math.min(Math.abs(q[1] - w.at), Math.abs(q[3] - w.at)) : Math.min(Math.abs(q[0] - w.at), Math.abs(q[2] - w.at))) < 160), 'the table is at the window');
+  const art = items.find((i) => i.type === 'art-panel'); assert.ok(art && art.room === table.room);
+});
+test('a room drawn as overlapping rectangles is not counted twice, so nothing stands in a wall', () => {
+  const flat = smallFlat(); flat.rooms[0].rects = [[3200, 100, 6200, 5300], [3200, 4000, 4900, 7900]];
+  const inside = (x, y) => flat.rooms[0].rects.some((k) => x >= k[0] && x <= k[2] && y >= k[1] && y <= k[3]);
+  for (const theme of THEMES) for (const i of furnish(flat, theme).filter((k) => k.room === 'a' && !k.flat)) { const q = rectOf(i); for (const [x, y] of [[q[0], q[1]], [q[2], q[1]], [q[0], q[3]], [q[2], q[3]]]) assert.ok(inside(x + (x < i.x ? 5 : -5), y + (y < i.y ? 5 : -5)), `theme ${theme}: ${i.type} stands in a wall`); }
+});

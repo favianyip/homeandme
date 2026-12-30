@@ -45,7 +45,7 @@ class Shop {
   meshes(materials) {
     const out = []; for (const [mat, list] of this.bins) {
       const mesh = new Mesh(mergeGeometries(list), materials[mat]); if (!mesh.material) throw new Error('No material called ' + mat); mesh.name = mat;
-      const light = ['glass', 'sky', 'glow'].includes(mat); mesh.castShadow = !light && mat !== 'shade'; mesh.receiveShadow = !light; out.push(mesh); for (const g of list) g.dispose();
+      const light = ['glass', 'sky', 'glow', 'sheer'].includes(mat); mesh.castShadow = !light && mat !== 'shade'; mesh.receiveShadow = !light; out.push(mesh); for (const g of list) g.dispose();
     } return out;
   }
 }
@@ -126,10 +126,14 @@ const PIECES = {
   shower(s, p) { const [w, d] = [p.w * M, p.d * M]; s.box('bathfloor', w, 0.012, d, 0, 0.002, 0).box('glass', w, 1.95, 0.008, 0, 0.02, d / 2).box('metal', w, 0.02, 0.02, 0, 1.96, d / 2); const z = -d / 2 + 0.05; s.rod('metal', 0.011, 1.15, 0, 0.95, z).box('metal', 0.02, 0.02, 0.32, 0, 2.09, z + 0.15).rod('metal', 0.11, 0.012, 0, 2.07, z + 0.31, 0.11, 32).box('metal', 0.24, 0.05, 0.05, 0, 0.95, z + 0.01); },
   vanity(s, p, look) { const [w, d, h] = [p.w * M, p.d * M, p.h * M], m = look.front ? 'front' : 'wood'; s.box(m, w, 0.42, d - 0.02, 0, 0.4, -0.01); doors(s, m, w, 0.4, 0.41, d / 2 - 0.02, w > 0.8 ? 2 : 1, 'metal'); s.box('top', w, 0.03, d, 0, h - 0.03, 0).spun('china', [[0, 0], [0.12, 0], [0.19, 0.11], [0.18, 0.115], [0.11, 0.02], [0, 0.02]], 0, h, 0.02).rod('metal', 0.012, 0.2, 0, h, -d / 2 + 0.06).box('metal', 0.016, 0.016, 0.13, 0, h + 0.19, -d / 2 + 0.12); const mw = Math.min(w - 0.04, 0.9); if (look.round) s.rod('metal', mw / 2 + 0.012, 0.014, 0, 1.55, -d / 2 + 0.01, mw / 2 + 0.012, 48, { rx: 1.5708 }).rod('mirror', mw / 2, 0.018, 0, 1.55, -d / 2 + 0.013, mw / 2, 48, { rx: 1.5708 }); else s.box('metal', mw + 0.02, 0.82, 0.014, 0, 1.14, -d / 2 + 0.008).box('mirror', mw, 0.8, 0.018, 0, 1.15, -d / 2 + 0.01); s.box('glow', mw * 0.8, 0.012, 0.02, 0, 1.98, -d / 2 + 0.03); },
   shelf(s, p) { const [w, d, h] = [p.w * M, p.d * M, p.h * M], R = dice(p.x); for (const e of [-1, 1]) s.box('wood', 0.022, h, d, e * (w / 2 - 0.011), 0, 0); for (let y = 0.1; y < h; y += 0.42) { s.box('wood', w - 0.04, 0.022, d, 0, y, 0); let x = -w / 2 + 0.06; while (x < w / 2 - 0.3) { const k = 0.12 + R() * 0.16; if (y + 0.35 < h) s.soft(['book2', 'book3', 'wood', 'book1'][Math.floor(R() * 4)], k, 0.14 + R() * 0.12, d * 0.7, x + k / 2, y + 0.022, 0, 0.01); x += k + 0.05; } } },
-  curtain(s, p) {
-    const w = p.w * M, h = p.h * M; if (p.blind) { for (let i = 0; i < 3; i++) s.soft('curtain', w - 0.14, 0.24, 0.02 + i * 0.012, 0, 2.38 - 0.26 * (i + 1) + i * 0.06, 0, 0.01); return; }
-    s.box('metal', w, 0.02, 0.03, 0, h, 0); const one = Math.min(0.55, w * 0.2);
-    for (const e of [-1, 1]) { const g = new PlaneGeometry(one, h - 0.02, 40, 1), a = g.attributes.position; for (let i = 0; i < a.count; i++) { const x = a.getX(i); a.setZ(i, Math.sin(x * 75) * 0.032 + Math.sin(x * 31) * 0.01); } g.computeVertexNormals(); s.put('curtain', g, e * (w / 2 - one / 2), h / 2, 0); }
+  curtain(s, p) { // floor to ceiling: a sheer across the window, a drape at each end, and a hidden strip of light behind the pelmet
+    const w = p.w * M, h = p.h * M - 0.012, one = Math.min(0.5, w * 0.18), fold = (mat, wide, x, z, deep, turns) => { const g = new PlaneGeometry(wide, h, Math.min(400, Math.ceil(wide * 90)), 1), a = g.attributes.position; for (let i = 0; i < a.count; i++) { const k = a.getX(i); a.setZ(i, Math.sin(k * turns) * deep + Math.sin(k * turns * 0.41) * deep * 0.35); } g.computeVertexNormals(); s.put(mat, g, x, h / 2 + 0.006, z); };
+    fold('sheer', w - 0.04, 0, -0.018, 0.011, 58); for (const e of [-1, 1]) fold('curtain', one, e * (w / 2 - one / 2), 0.03, 0.022, 75);
+    s.box('white', w, 0.12, 0.014, 0, TOP - 0.121, 0.066).box('glow', w - 0.06, 0.008, 0.012, 0, TOP - 0.03, 0.05);
+  },
+  'art-panel'(s, p, look) { // a quiet wall finish with one round picture, washed by a hidden strip above
+    const w = p.w * M, r = Math.min(0.42, w * 0.24); dress(s, { feature: look.feature[0] === 'arch' ? ['panel'] : look.feature }, w, TOP - 0.01, 0.005, -p.d * M / 2); s.box('glow', w - 0.1, 0.01, 0.02, 0, TOP - 0.03, 0.03);
+    s.rod('wood', r + 0.018, 0.024, 0, 1.52, 0.024, r + 0.018, 64, { rx: 1.5708 }).rod('paper', r, 0.004, 0, 1.52, 0.044, r, 64, { rx: 1.5708 }).rod('art', r * 0.62, 0.003, -r * 0.2, 1.52 - r * 0.18, 0.048, r * 0.62, 48, { rx: 1.5708 }).rod('accent', r * 0.3, 0.003, r * 0.42, 1.52 + r * 0.4, 0.051, r * 0.3, 40, { rx: 1.5708 });
   },
 };
 
