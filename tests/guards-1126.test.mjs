@@ -1,5 +1,5 @@
 // 26 Nov 2026, owner: "these issue i mention earlier must not repeat including the last page". Guards for the night's
-// issues that no other test already holds (the rest: live-journey four themes and 416 pictures, progress-bar,
+// issues that no other test already holds (the rest: live-journey four themes and 528 pictures, progress-bar,
 // agents-section and its no-owner-name check).
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -16,7 +16,7 @@ test('no public page or script says a design has one theme (every design offers 
   const carriers = text.filter((p) => /\bone theme\b|only one theme|single theme/i.test(read(p)));
   assert.deepEqual(carriers, []);
   const J = journey();
-  assert.equal(J.STYLES.length, 26);
+  assert.equal(J.STYLES.length, 33);
   for (const s of J.STYLES) assert.equal(J.themesFor(s.id).items.length, 4, s.id);
 });
 
@@ -24,7 +24,7 @@ test('every design card shows its own main photo: never a theme picture, never a
   const J = journey();
   const cards = J.STYLES.map((s) => [s.id, s.rooms[0].src]);
   for (const [id, src] of cards) {
-    assert.doesNotMatch(src, /(^|\/)assets\/themes\//, `${id}: the card is a theme picture (${src})`);
+    assert.doesNotMatch(src, /(^|\/)assets\/(themes|layouts)\//, `${id}: the card is a theme picture (${src})`);
     assert.ok(manifest.includes(src), `${id}: ${src} is not public`);
   }
   const seen = new Map();

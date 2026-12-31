@@ -73,3 +73,8 @@ test('the page is honest, and the plan stays on the device', () => {
 test('everything the page loads is on the public list', () => {
   const list = read('deploy/public-pages.txt'); for (const f of [...OWN, 'instant.css', 'vendor/three.js', 'vendor/pdf.mjs', 'vendor/pdf.worker.mjs', 'vendor/wasm/jbig2.wasm', 'vendor/wasm/openjpeg.wasm', 'vendor/wasm/qcms_bg.wasm']) { assert.ok(list.includes('journey/instant/' + f + '\n'), f); assert.ok(existsSync(new URL('../journey/instant/' + f, import.meta.url)), f); }
 });
+
+test('the 3D view opens with the design, theme and floor plan already chosen in the request', () => {
+  assert.match(read('journey/themes.html'), /'instant\.html#style=' \+ styleId \+ '&theme=' \+ \(cur \+ 1\)/);
+  const app = read('journey/instant/app.js'); assert.match(app, /wish = link\('style'\), nth = \+link\('theme'\)/); assert.match(app, /past\.planSaved\) FLOW\.loadPlan\(\)/); assert.match(app, /'check\.html' : 'upload\.html'/);
+});

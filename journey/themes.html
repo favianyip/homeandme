@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <title>Four themes, Home &amp; Me</title>
-<meta name="description" content="Choose one of four themes for your design. Each theme shows the living room, main bedroom, kitchen and toilet.">
+<meta name="description" content="Four different layouts of one flat in your design. Compare the floor plans, then look at the living room, main bedroom and kitchen of each.">
 <link rel="icon" href="../favicon.svg">
 <link rel="preconnect" href="https://api.fontshare.com">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -25,14 +25,12 @@
 
   <div class="jhead">
     <h1 id="h1">Four themes, one home.</h1>
-    <p class="lead" id="lead">Same flat, same design, four ways to fit it out. Each theme shows the living room, main bedroom, kitchen and toilet together.</p>
+    <p class="lead" id="lead">Same flat, same design, four different layouts. Tap a floor plan to see its rooms.</p>
     <p class="truth" id="fallback" hidden></p>
   </div>
 
   <section class="viewer" aria-label="Compare the four themes">
-    <div class="viewer__bar">
-      <div class="seg" role="group" aria-label="Theme" id="themeSeg"></div>
-    </div>
+    <div class="plans" role="group" aria-label="Theme" id="themeSeg"></div>
 
     <div class="set" id="set"></div>
 
@@ -44,6 +42,8 @@
         <div><dt>Set-up</dt><dd id="tSetup"></dd></div>
       </dl>
     </div>
+
+    <p class="truth own"><a href="instant.html" id="own">See this theme in your own flat, in 3D</a>. It takes about a minute, on your device.</p>
   </section>
 
   <div class="jbar">
@@ -51,7 +51,7 @@
     <a class="btn btn--fill grow" id="go" href="check.html">Choose theme 1</a>
   </div>
 
-  <p class="footline">The pictures are AI-visualised samples of one sample 5-room flat, not photos of a finished home. Your own flat is designed in the theme you choose, after you send your floor plan.</p>
+  <p class="footline">The pictures are computer-made 3D samples of one invented 4-room flat, not photos of a finished home. Your own flat is designed in the theme you choose, after you send your floor plan.</p>
   <p class="footlinks"><a href="../ai-assistants.html">For AI assistants</a></p>
 </div></main>
 
@@ -83,14 +83,17 @@
   var zoom = document.getElementById('zoom'), zoomImg = document.getElementById('zoomImg'), zoomCap = document.getElementById('zoomCap');
   var cur = (s.style === styleId && typeof s.theme === 'number' && items[s.theme]) ? s.theme : 0;
 
+  var PLAN_W = 1200, PLAN_H = 812;   // the size of the floor plan pictures
+
   // the four pictures of a theme, built once and re-pointed on every switch
   var cells = set.rooms.map(function (r, k) {
     var fig = document.createElement('figure'); fig.className = 'set__shot';
     var b = document.createElement('button'); b.type = 'button'; b.className = 'set__open';
-    var img = document.createElement('img'); img.width = 1200; img.height = 675; img.decoding = 'async';
+    var img = document.createElement('img'); img.width = 1280; img.height = 720; img.decoding = 'async';
     b.appendChild(img);
     if (k === 0) { var chip = document.createElement('span'); chip.className = 'sample-chip'; chip.textContent = 'Sample'; b.appendChild(chip); }
     var cap = document.createElement('figcaption'); cap.textContent = r[1];
+    if (r[0] === 'plan') fig.className += ' set__shot--plan';
     fig.appendChild(b); fig.appendChild(cap); setBox.appendChild(fig);
     b.addEventListener('click', function () {
       zoomImg.src = img.src; zoomImg.alt = img.alt;
@@ -108,7 +111,7 @@
     Array.prototype.forEach.call(themeSeg.children, function (b, i) { b.setAttribute('aria-pressed', String(i === cur)); });
     cells.forEach(function (c, k) {
       c.img.src = t.shots[k].src;
-      c.img.alt = styleName + ' theme ' + (cur + 1) + ', ' + c.name.toLowerCase() + ', an AI-visualised sample';
+      c.img.alt = styleName + ' theme ' + (cur + 1) + ', ' + c.name.toLowerCase() + ', a computer-made 3D sample';
       c.btn.setAttribute('aria-label', 'Enlarge the ' + c.name.toLowerCase() + ' picture');
     });
     document.getElementById('tName').textContent = 'Theme ' + (cur + 1) + '. ' + t.n;
@@ -116,13 +119,16 @@
     document.getElementById('tCarpentry').textContent = t.carpentry;
     document.getElementById('tSetup').textContent = t.setup;
     go.textContent = 'Choose theme ' + (cur + 1);
+    document.getElementById('own').href = 'instant.html#style=' + styleId + '&theme=' + (cur + 1);
     HNM_FLOW.patch({ theme: cur, themeName: t.n });
   }
 
   items.forEach(function (t, i) {
     var b = document.createElement('button');
-    b.type = 'button'; b.textContent = 'Theme ' + (i + 1);
-    b.title = t.n;
+    b.type = 'button'; b.className = 'plans__one';
+    var im = document.createElement('img'); im.src = t.shots[0].src; im.width = PLAN_W; im.height = PLAN_H;
+    im.alt = 'Floor plan of theme ' + (i + 1) + ', furnished, seen from above'; b.appendChild(im);
+    var no = document.createElement('span'); no.className = 'plans__name'; no.textContent = (i + 1) + '. ' + t.n; b.appendChild(no);
     b.addEventListener('click', function () { cur = i; render(); });
     themeSeg.appendChild(b);
   });
