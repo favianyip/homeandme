@@ -109,7 +109,7 @@
     cells.forEach(function (c, k) {
       c.img.src = t.shots[k].src;
       c.img.alt = styleName + ' theme ' + (cur + 1) + ', ' + c.name.toLowerCase() + ', an AI-visualised sample';
-      c.btn.setAttribute('aria-label', (k === 0 ? 'Sample. ' : '') + 'Enlarge the ' + c.name.toLowerCase() + ' picture');
+      c.btn.setAttribute('aria-label', 'Enlarge the ' + c.name.toLowerCase() + ' picture');
     });
     document.getElementById('tName').textContent = 'Theme ' + (cur + 1) + '. ' + t.n;
     document.getElementById('tPlacement').textContent = t.placement;
