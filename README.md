@@ -12,7 +12,8 @@ Source of [homeandme.sg](https://homeandme.sg), a static site on GitHub Pages. B
 | `journey/` | The live design request: floor plan, design, theme, send, progress and result |
 | `journey/instant/` | The instant floor plan to 3D page. It runs in the visitor's browser |
 | `assets/site/` | Styles, script and picture of the home page and guides. Logos are in `assets/images/` |
-| `assets/portfolio/`, `assets/concepts/` | Design pictures. Only those on the public list are live |
+| `assets/designs/`, `journey/assets/layouts/` | Design pictures, and the floor plans and rooms of each design's four layouts |
+| `assets/portfolio/`, `assets/concepts/` | Older design pictures. Only those on the public list are live |
 | `guides/`, `Renovation Guides.dc.html`, `guide-navigation.js` | Renovation guides, not on the public list |
 | `deploy/` | The public list, blocked pictures, and page text waiting for the assistant plugin |
 | `scripts/` | Site build, link and asset version checks, invented floor plans for testing |
