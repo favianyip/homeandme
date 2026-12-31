@@ -133,12 +133,12 @@
     var f = this.files && this.files[0];
     var bad = HNM_SEND.planProblem(f || null);
     showErr(bad);
-    if (!bad) { planFile = f; HNM_FLOW.patch({ planName: f.name }); document.getElementById('vPlan').textContent = f.name; }
+    if (!bad) { planFile = f; HNM_FLOW.patch({ planName: f.name, rooms: null }); details.rooms = null; document.getElementById('vPlan').textContent = f.name; }
   });
 
   var details = {
     name: s.name, wa: s.wa, email: s.email, planName: s.planName, planUnit: s.planUnit || '',
-    styleId: style.id, styleName: style.name, themeNo: i + 1, themeName: set.items[i].n
+    styleId: style.id, styleName: style.name, themeNo: i + 1, themeName: set.items[i].n, rooms: s.rooms || null
   };
   go.addEventListener('click', function (e) {
     e.preventDefault();

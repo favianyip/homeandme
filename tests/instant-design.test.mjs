@@ -7,11 +7,12 @@ import vm from 'node:vm';
 import { distanceTo, edgesOf, findPlans, pieces, readPlan, within } from '../journey/instant/read-plan.js';
 import { buildWalls, furnish, rectOf, viewpoints } from '../journey/instant/layout.js';
 import { cutRoom, joinRooms, removeRoom, resize, setKind } from '../journey/instant/edit.js';
+import { confirmed, MOST } from '../journey/instant/confirmed.js';
 import { LOOKS } from '../journey/instant/looks.js';
 import { sampleFlat } from '../journey/instant/sample.js';
 
 const read = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
-const OWN = ['app.js', 'doorways.js', 'edit.js', 'finishes.js', 'layout.js', 'looks.js', 'model.js', 'names.js', 'pages.js', 'read-plan.js', 'reader.js', 'sample.js', 'view.js'];
+const OWN = ['app.js', 'confirmed.js', 'doorways.js', 'edit.js', 'finishes.js', 'layout.js', 'looks.js', 'model.js', 'names.js', 'pages.js', 'read-plan.js', 'reader.js', 'sample.js', 'view.js'];
 const site = { window: {} }; site.window.window = site.window; vm.runInNewContext(read('journey/products.js'), { window: site.window, document: undefined });
 const J = site.window.HNM_JOURNEY;
 
@@ -77,4 +78,13 @@ test('everything the page loads is on the public list', () => {
 test('the 3D view opens with the design, theme and floor plan already chosen in the request', () => {
   assert.match(read('journey/themes.html'), /'instant\.html#style=' \+ styleId \+ '&theme=' \+ \(cur \+ 1\)/);
   const app = read('journey/instant/app.js'); assert.match(app, /wish = link\('style'\), nth = \+link\('theme'\)/); assert.match(app, /past\.planSaved\) FLOW\.loadPlan\(\)/); assert.match(app, /'check\.html' : 'upload\.html'/);
+});
+
+test('the rooms the customer confirmed are small, complete and free of anything else', () => {
+  const flat = { ...sampleFlat(), ok: true, score: 12, sqm: 90 }; flat.rooms[0].note = 'free text'; const out = confirmed(flat);
+  assert.deepEqual(Object.keys(out), ['format', 'rooms', 'openings', 'windows']); assert.equal(out.rooms.length, flat.rooms.length); assert.equal(out.openings.length, flat.openings.length);
+  assert.ok(!JSON.stringify(out).includes('free text')); assert.ok(JSON.stringify(out).length < MOST);
+  for (const o of out.openings) for (const id of [o.a, o.b]) assert.ok(id === 'out' || out.rooms.some((r) => r.id === id));
+  assert.equal(confirmed(null), null); assert.equal(confirmed({ rooms: [] }), null);
+  assert.equal(confirmed({ rooms: Array.from({ length: 400 }, (_, i) => ({ id: `r${i}`, kind: 'store', rects: [[0, 0, 1000, 1000]] })) }), null, 'too large: the request goes without rooms');
 });

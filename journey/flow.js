@@ -80,6 +80,7 @@
     });
   }
   function savePlan(file) {
+    patch({ rooms: null });   // rooms confirmed on another floor plan do not belong to this one
     return openDb().then(function (db) {
       return new Promise(function (res, rej) {
         var tx = db.transaction('files', 'readwrite');
@@ -99,6 +100,7 @@
     }).catch(function () { return null; });
   }
   function clearPlan() {
+    patch({ rooms: null });
     return openDb().then(function (db) {
       return new Promise(function (res) {
         var tx = db.transaction('files', 'readwrite');

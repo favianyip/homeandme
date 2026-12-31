@@ -29,6 +29,7 @@ journey/products.js
 journey/journey.css
 journey/instant.html
 journey/instant/app.js
+journey/instant/confirmed.js
 journey/instant/doorways.js
 journey/instant/edit.js
 journey/instant/finishes.js
