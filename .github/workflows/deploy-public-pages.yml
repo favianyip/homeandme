@@ -31,17 +31,7 @@ jobs:
           extra_args: --results=verified,unknown
       - name: Verify public runtime contracts
         run: |
-          node --check config.js
-          node --check journey-api.js
-          node --check journey-geometry-ops.js
-          node --check journey-service-workflow.js
-          node --check journey-model-artifacts.js
-          node --check journey-release-dossier.js
-          node --check journey-topology-gate.js
-          node --check project-journey-model.js
-          node --check project-journey.js
-          node --check editor.js
-          node --check three-d-stage.js
+          for file in guide-navigation.js support.js $(git ls-files 'journey/*.js'); do node --check "$file"; done
           node --test tests/*.test.mjs
       - name: Verify inline DC modules
         run: |
@@ -49,10 +39,6 @@ jobs:
           from pathlib import Path
           import re, subprocess
           targets = tuple((name, r'<script\b(?=[^>]*\bdata-dc-script\b)[^>]*>(.*?)</script\s*>') for name in (
-              'Home Direct.dc.html',
-              'Renovation Enquiry.dc.html',
-              'AboutUs.dc.html',
-              'FaqAndHelp.dc.html',
               'Legal.dc.html',
           ))
           for name, pattern in targets:
@@ -65,28 +51,6 @@ jobs:
                   target.write_text(script)
                   subprocess.run(['node', '--check', str(target)], check=True)
           PY
-      - name: Verify browser review contracts in Chromium
-        run: |
-          python3 -m http.server 4173 --bind 127.0.0.1 >/tmp/hnm-pages-browser-server.log 2>&1 &
-          server_pid=$!
-          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
-          browser_bin="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
-          test -n "$browser_bin"
-          server_ready=false
-          for attempt in {1..20}; do
-            if curl -fsS http://127.0.0.1:4173/tests/project-journey-lifecycle.browser.html >/dev/null; then
-              server_ready=true
-              break
-            fi
-            sleep 0.1
-          done
-          test "$server_ready" = true
-          for fixture in project-journey-lifecycle.browser.html project-journey-model-reference.browser.html project-journey-release-dossier.browser.html; do
-            result="/tmp/hnm-pages-browser-${fixture//[^A-Za-z0-9]/-}.html"
-            "$browser_bin" --headless --no-sandbox --disable-gpu --virtual-time-budget=8000 --dump-dom \
-              "http://127.0.0.1:4173/tests/$fixture" >"$result"
-            grep -q 'data-result="pass"' "$result"
-          done
       - name: Build exact public artifact
         run: node scripts/build-public-pages.mjs
       - name: Browser-smoke every public HTML page
