@@ -223,28 +223,28 @@ test('floor plan upload sits behind one switch, closed in this release, and swit
   assert.deepEqual(urls, ['https://spark-792d.tail223b04.ts.net/hnm/v1/leads']);
 });
 
-test('no price on the public journey, and the theme pictures are disclosed as AI-visualised samples', () => {
+test('no price on the public journey, and the theme pictures are disclosed as computer-made samples', () => {
   for (const file of [...journeyText, ...waitingPages]) {
     const text = read(`journey/${file}`);
     assert.doesNotMatch(text, /S\$\s?\d|\$\s?\d+\b|priceText|\bprice:/, `${file} carries a price`);
   }
   assert.doesNotMatch(read('index.html'), /S\$\s?\d/);
   const themes = read('journey/themes.html');
-  assert.match(themes, /AI-visualised samples of one sample 5-room flat, not photos of a finished home/);
-  assert.match(themes, /an AI-visualised sample/);
+  assert.match(themes, /computer-made 3D samples of one invented 4-room flat, not photos of a finished home/);
+  assert.match(themes, /a computer-made 3D sample/);
 });
 
-test('every design has its four themes of four rooms, and the label is Main bedroom', () => {
+test('every design has four themes, each with its floor plan and three rooms, and the label is Main bedroom', () => {
   const sandbox = { window: {} };
   vm.runInNewContext(read('journey/products.js'), sandbox);
   const J = sandbox.window.HNM_JOURNEY;
-  assert.equal(J.STYLES.length, 26);
+  assert.equal(J.STYLES.length, 33);
   assert.deepEqual(Object.keys(J.PRODUCTS), []);
   let pictures = 0;
   for (const style of J.STYLES) {
     const set = J.themesFor(style.id);
     assert.equal(set.own, true, style.id);
-    assert.deepEqual(Array.from(set.rooms, (r) => r[1]), ['Living room', 'Main bedroom', 'Kitchen', 'Toilet']);
+    assert.deepEqual(Array.from(set.rooms, (r) => r[1]), ['Floor plan', 'Living room', 'Main bedroom', 'Kitchen']);
     assert.equal(set.items.length, 4);
     for (const theme of set.items) {
       for (const shot of theme.shots) {
@@ -257,7 +257,7 @@ test('every design has its four themes of four rooms, and the label is Main bedr
     const card = style.rooms[0].src;
     assert.ok(manifest.includes(card) && existsSync(new URL(card, root)), `${card} (design card of ${style.id})`);
   }
-  assert.equal(pictures, 416);
+  assert.equal(pictures, 528);
 });
 
 test('tester mode: a key from the link goes with the floor plan, and only with it', async () => {

@@ -18,7 +18,7 @@ function stage(name) { S.stage = name; for (const el of document.querySelectorAl
 function busy(text) { $('busyText').textContent = text || ''; $('busy').hidden = !text; }
 const paint = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r)));
 function problem(text) { busy(''); stage('start'); $('startErr').textContent = text; $('startErr').hidden = !text; }
-const keep = () => { try { sessionStorage.setItem(KEEP, JSON.stringify({ flat: S.flat, look: S.look, theme: S.theme })); } catch (e) { /* private mode: carry on */ } };
+const keep = () => { try { sessionStorage.setItem(KEEP, JSON.stringify({ flat: S.flat, look: S.look, theme: S.theme, plan: S.plan })); } catch (e) { /* private mode: carry on */ } };
 
 /* ---------- the reader works in the background ---------- */
 let worker = null, asked = 0; const waiting = new Map();
@@ -30,7 +30,7 @@ function ask(job, canvas, options) {
 /* ---------- 1. the file ---------- */
 const size = () => +(document.querySelector('[name=size]:checked') || {}).value || 0;
 async function take(file) {
-  if (!file) return; $('startErr').hidden = true; S.file = file;
+  if (!file) return; $('startErr').hidden = true; S.file = file; S.plan = file.name;
   if (!size()) { $('sizeErr').hidden = false; $('drop').querySelector('.dz-title').textContent = file.name; document.querySelector('[name=size]').focus(); return; }
   busy('Opening your plan'); await paint();
   try { S.pages = await openPlan(file); } catch (e) { return problem({ type: 'Please choose a PDF, JPG or PNG of your floor plan.', size: 'That file is larger than 25 MB. Please choose a smaller one.' }[e.code] || 'We could not open that file. Please try another copy of your floor plan.'); }
@@ -122,16 +122,16 @@ async function save() {
 /** Carry the choice into the usual request. A PDF plan goes along; nothing is sent until the customer taps Send there. */
 async function send() {
   const st = J.styleById(S.look), t = J.THEMES[S.theme - 1], more = { style: st.id, styleName: st.name, theme: S.theme - 1, themeName: t.n }, pdf = S.file && FLOW.PLAN && /\.pdf$/i.test(S.file.name) && S.file.size <= 10 * 1024 * 1024;
-  if (pdf) { const ok = await FLOW.savePlan(S.file); if (ok) Object.assign(more, { planName: S.file.name, planSaved: true }); } FLOW.patch(more); location.href = 'upload.html';
+  if (pdf) { const ok = await FLOW.savePlan(S.file); if (ok) Object.assign(more, { planName: S.file.name, planSaved: true }); } FLOW.patch(more); const had = FLOW.load(); location.href = had.name && had.wa && had.email && had.planName ? 'check.html' : 'upload.html';
 }
 
 /* ---------- start ---------- */
 // the size may be chosen after the file: then the reading starts by itself
-$('sizes').addEventListener('change', () => { if (!$('sizeErr').hidden) { $('sizeErr').hidden = true; take(S.file); } });
+$('sizes').addEventListener('change', () => { $('sizeErr').hidden = true; if (S.file && $('busy').hidden) take(S.file); });
 choices(); lasso(); cutting();
 $('file').addEventListener('change', (e) => { take(e.target.files[0]); e.target.value = ''; });
 for (const n of ['dragover', 'dragleave', 'drop']) $('drop').addEventListener(n, (e) => { e.preventDefault(); $('drop').classList.toggle('is-over', n === 'dragover'); if (n === 'drop') take(e.dataTransfer.files[0]); });
-$('sample').onclick = () => { S.flat = sampleFlat(); S.file = S.picture = null; S.pages = []; S.past = []; showDesign(); };
+$('sample').onclick = () => { S.flat = sampleFlat(); S.file = S.picture = null; S.plan = ''; S.pages = []; S.past = []; showDesign(); };
 $('prev').onclick = () => { S.page--; showPage(); }; $('next').onclick = () => { S.page++; showPage(); };
 $('repick').onclick = showPage; $('build').onclick = showDesign; $('back').onclick = () => { S.chosen = null; showRooms(); };
 $('cut').onclick = () => { S.chosen = null; drawRooms(); pickTool(!S.cutting); };
@@ -143,5 +143,10 @@ $('sqm').onchange = (e) => { const v = Math.min(250, Math.max(25, Math.round(+e.
 $('save').onclick = save; $('send').onclick = send; for (const b of document.querySelectorAll('[data-restart]')) b.onclick = () => { S.file = null; $('drop').querySelector('.dz-title').textContent = 'Add your floor plan'; stage('start'); };
 $('view').addEventListener('pointerdown', () => { S.touched = true; tip(); });
 $('view').addEventListener('keydown', (e) => { const m = { ArrowLeft: [0.12, 0], ArrowRight: [-0.12, 0], ArrowUp: [0, 0.08], ArrowDown: [0, -0.08] }[e.key]; if (m && S.view.at) { e.preventDefault(); S.view.turn(...m); } });
-const wish = (location.hash.match(/style=([a-z-]+)/) || [])[1] || FLOW.load().style; if (LOOKS[wish]) S.look = wish;
-try { const k = JSON.parse(sessionStorage.getItem(KEEP)); if (k && k.flat && LOOKS[k.look]) { Object.assign(S, k); showDesign(); } } catch (e) { /* start fresh */ }
+// a design and theme chosen on the way here (the link wins over the last visit), and the floor plan already added to the request
+const link = (k) => (location.hash.match(new RegExp('(?:^#|&)' + k + '=([a-z0-9-]+)')) || [])[1], past = FLOW.load(), wish = link('style'), nth = +link('theme');
+const choose4 = () => { if (LOOKS[wish]) S.look = wish; if (nth >= 1 && nth <= 4) S.theme = nth; };
+if (LOOKS[past.style]) { S.look = past.style; if (past.theme >= 0 && past.theme <= 3) S.theme = past.theme + 1; } choose4();
+let kept = null; try { kept = JSON.parse(sessionStorage.getItem(KEEP)); } catch (e) { /* start fresh */ }
+if (kept && kept.flat && LOOKS[kept.look] && !(past.planSaved && past.planName !== kept.plan)) { Object.assign(S, kept); choose4(); showDesign(); }
+else if (past.planSaved) FLOW.loadPlan().then((file) => { if (!file || S.file) return; S.file = file; S.plan = file.name; const z = $('drop'); z.querySelector('.dz-title').textContent = file.name; z.querySelector('.dz-note').textContent = 'Your floor plan is ready. Choose your flat size to start.'; if (size()) take(file); });
