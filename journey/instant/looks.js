@@ -34,6 +34,13 @@ export const LOOKS = {
   'retro-terrazzo': L('Retro Terrazzo', '#f4efe3', ['terrazzo', '#e8dfd0'], '#c08a55', '#9fcab7', ['terrazzo', '#efe7da'], '#d07a55', '#4b9a86', STEEL, ['tile', '#a9d0bf'], { rug: '#e6b793', bath: ['tile', '#a9d0bf'], round: true, plants: 2 }),
   'family-warm': L('Family Warm', '#f5efe4', ['plank', '#c9a277'], '#c3976a', '#efe6d6', ['stone', '#e9e2d5'], '#c7b59b', '#d08c5b', STEEL, ['slat', '#c3976a'], { rug: '#e0cfb4', round: true, plants: 2 }),
   'hotel-suite': L('Hotel Suite', '#ddd6cb', ['marble', '#d9d2c7'], '#6b4a35', '#5a463a', ['marble', '#cfc6b9'], '#b3a693', '#2e3b4a', BRASS, ['panel', '#a3917d'], { bed: '#f6f4ef', rug: '#b9ab98', curtain: '#b8ab9a', bath: ['marble', '#d6cdc0'] }),
+  'japandi': L('Japandi', '#eee7db', ['plank', '#c5a57e'], '#a9835a', '#d8cdbc', ['stone', '#d9d0c1'], '#cbbfa9', '#5f6b58', BLACK, ['slat', '#a9835a'], { bed: '#ece5d8', curtain: '#ece4d4', rug: '#d6c9b2', bath: ['tile', '#cfc3b0'], light: '#ffdcae' }),
+  'bohemian': L('Bohemian', '#f1e5d3', ['plank', '#a8764a'], '#a9743f', '#e9dcc4', ['wood', '#9a6a3d'], '#d9c3a0', '#b4532f', BRASS, ['arch', '#c67f58'], { bed: '#efe3cf', curtain: '#ead9bd', rug: '#b9694a', bath: ['encaustic', '#b4633f'], round: true, plants: 3 }),
+  'spa-stone': L('Spa Stone', '#d9d2c6', ['stone', '#b9b0a2'], '#8a6a4c', '#a9998a', ['stone', '#a89e90'], '#c9beac', '#6f7d72', BLACK, ['stone', '#a59a8a'], { bed: '#ece6da', curtain: '#ddd3c2', rug: '#b8ac9a', bath: ['stone', '#a49a8c'], light: '#ffd49c' }),
+  'soft-neutral': L('Soft Neutral', '#f1e9dd', ['plank', '#d3b993'], '#cfb38c', '#e3d6c3', ['stone', '#e6dccd'], '#dccdb7', '#b79f86', STEEL, ['plain', '#e0d2bd'], { bed: '#f0e8da', curtain: '#efe6d7', rug: '#e0d3bf', bath: ['tile', '#ddd0bd'], round: true }),
+  'study-wfh': L('Home Study', '#eceae4', ['plank', '#b99468'], '#b28757', '#51605f', ['stone', '#d9d6cd'], '#8f9a97', '#c0873f', BLACK, ['plain', '#51605f'], { bed: '#e6e6e0', curtain: '#e6e3da', rug: '#c8cbc4', bath: ['tile', '#cfd1cb'] }),
+  'gamer': L('Gamer Setup', '#3d3f47', ['plank', '#4a4138'], '#4c3b30', '#26272c', ['stone', '#303138'], '#4a4c55', '#7b4dff', BLACK, ['slat', '#2b2c32'], { bed: '#6d6f79', curtain: '#35363d', rug: '#3c3d45', bath: ['stone', '#4a4c53'], light: '#ffd6a8', chair: '#26272c' }),
+  'cyberpunk': L('Cyberpunk Neon', '#2f2c38', ['marble', '#3a3843'], '#3b2a33', '#17161c', ['marble', '#26242d'], '#3f3350', '#e0338f', STEEL, ['marble', '#1d1b24'], { bed: '#575062', curtain: '#33293f', rug: '#40304f', bath: ['marble', '#35323d'], light: '#ffc9e6', chair: '#17161c' }),
 };
 export const lookFor = (id) => LOOKS[id] || LOOKS.minimalist;
 export { WHITE, BLACK };

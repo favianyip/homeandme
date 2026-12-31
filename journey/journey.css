@@ -186,6 +186,18 @@ fieldset.field legend { margin-bottom: var(--space-2xs); }
 .seg button:hover { background: var(--color-paper-2); }
 .seg button[aria-pressed="true"] { background: var(--color-ink); color: var(--color-paper); }
 .seg button:focus-visible { outline: 2px solid var(--color-focus); outline-offset: -4px; }
+/* the four floor plans of a design: tap one to see its rooms */
+.plans { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-md) var(--space-sm); }
+.plans__one { position: relative; display: block; width: 100%; padding: var(--space-2xs); border: 1px solid rgb(var(--ink-rgb) / 0.2); background: var(--color-paper); color: var(--color-ink); font: 400 var(--text-md)/1.3 var(--font-body); text-align: left; cursor: pointer; }
+.plans__one > img { display: block; width: 100%; height: auto; }
+.plans__name { display: block; padding: var(--space-xs) var(--space-2xs) var(--space-2xs); }
+.plans__one:hover { border-color: var(--color-ink); }
+.plans__one[aria-pressed="true"] { border-color: var(--color-ink); box-shadow: inset 0 0 0 1px var(--color-ink), var(--shadow-print); }
+.plans__one[aria-pressed="true"] .plans__name { font-weight: 700; }
+.plans__one:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 3px; }
+@media (max-width: 64rem) { .plans { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.set__shot--plan .set__open > img { object-fit: contain; background: #f4f0ea; }
+.viewer .own { margin-top: var(--space-md); }
 .set { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-md) var(--space-sm); margin-top: var(--space-md); }
 .set__shot { margin: 0; min-width: 0; }
 .set__open { position: relative; display: block; width: 100%; aspect-ratio: 16 / 9; padding: 0; border: 0; overflow: hidden; background: var(--color-paper-2); box-shadow: var(--shadow-print); cursor: zoom-in; }
