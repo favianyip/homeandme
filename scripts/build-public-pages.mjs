@@ -156,7 +156,7 @@ for (const entry of manifest) {
 
 // Versioned asset URLs (scripts/asset-versions.mjs): a published change shows on a normal refresh.
 {
-  const pictureFolders = ['journey/assets/themes/', 'assets/concepts/', 'assets/portfolio/'];
+  const pictureFolders = ['journey/assets/layouts/', 'assets/designs/', 'assets/concepts/', 'assets/portfolio/'];
   if (manifest.includes('journey/products.js')) {
     const pictures = createHash('sha256');
     for (const entry of manifest.filter((e) => pictureFolders.some((folder) => e.startsWith(folder))).sort()) {
