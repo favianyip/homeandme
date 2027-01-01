@@ -515,6 +515,16 @@ function readOnce(W, H, way, sqm, mm, { wall, seal, floor, windows }, neck) {
   r.score = scoreRead(r); return r;
 }
 
+/** Titles and rules beside the drawing are not walls: marks that lie wholly outside the box of the largest drawing are wiped off. */
+function dropCaptions(g, W, H) {
+  const ink = new Uint8Array(W * H); for (let i = 0; i < ink.length; i++) ink[i] = g[i] < 190 ? 1 : 0;
+  const { lab, list } = pieces(ink, W, H), size = (c) => (c ? (c.x1 - c.x0 + 1) * (c.y1 - c.y0 + 1) : 0), main = list.reduce((a, b) => (size(b) > size(a) ? b : a), null); if (size(main) < W * H * 0.3) return;
+  // only a side that holds nothing but letters and thin lines: a part of the flat drawn apart from the rest stays
+  const thin = Math.max(W, H) * 0.035, paper = paperTone(g, W, H), off = new Uint8Array(list.length);
+  for (const out of [(c) => c.x1 < main.x0, (c) => c.x0 > main.x1, (c) => c.y1 < main.y0, (c) => c.y0 > main.y1]) { const l = list.filter((c) => c && out(c)); if (l.every((c) => Math.min(c.x1 - c.x0, c.y1 - c.y0) < thin)) for (const c of l) off[c.id] = 1; }
+  for (let i = 0; i < ink.length; i++) if (off[lab[i]]) g[i] = paper;
+}
+
 /** Names worth reading by: an uncoloured sheet that writes one in nearly every room. */
 function printed(words, rgba, W, H, sqm) {
   const marks = printedRooms(words, Math.sqrt((sqm * 1.5e6) / (W * H))); if (marks.filter((m) => m.kind !== 'air').length < (sqm < 52 ? 4 : 5)) return [];
@@ -552,7 +562,7 @@ export function readPlan(rgba, W, H, { sqm = 90, words = [], trace = null } = {}
   const g = toGray(rgba, W, H);
   // white margin so the outside surrounds the plan even when it was cropped tight
   const M = Math.round(Math.max(W, H) * 0.09), W2 = W + 2 * M, H2 = H + 2 * M, g2 = new Uint8Array(W2 * H2).fill(paperTone(g, W, H));
-  for (let y = 0; y < H; y++) g2.set(g.subarray(y * W, y * W + W), (y + M) * W2 + M);
+  dropCaptions(g, W, H); for (let y = 0; y < H; y++) g2.set(g.subarray(y * W, y * W + W), (y + M) * W2 + M);
   const seen = new Map(), wallsAt = (way, mm) => { const key = way.name + mm; if (!seen.has(key)) seen.set(key, wallMask(g2, W2, H2, way, mm).wall); return seen.get(key); };
   const gaps = new Map(), waysAt = (way, mm) => { const key = way.name + mm; if (!gaps.has(key)) gaps.set(key, findWays(wallsAt(way, mm), g2, W2, H2, mm)); return gaps.get(key); };
   // of several readings the one that makes the most sense as a home is kept
