@@ -97,3 +97,9 @@ test('a doorway is kept once, and never in the middle of a room', () => {
   const way = (a, b, dir, at, from, to) => ({ a, b, dir, at, from, to }), flat = { rooms: [room('r1', 'bedroom', [0, 0, 3000, 3000]), room('r2', 'hall', [3100, 0, 4200, 3000])], openings: [way('r1', 'r2', 'y', 3030, 500, 1400), way('r2', 'r1', 'y', 3080, 560, 1380), way('r1', 'r2', 'x', 1500, 800, 1700), way('out', 'r2', 'x', 3050, 3200, 4100)] };
   soundDoors(flat); assert.deepEqual(flat.openings.map((o) => [o.a, o.at]), [['r1', 3030], ['out', 3050]]);
 });
+
+test('the floor beyond a doorway belongs to the room it leads to', () => {
+  const flat = { rooms: [room('r1', 'main', [0, 0, 3000, 5000]), room('r2', 'living', [-4000, 3200, -100, 9000])], openings: [{ a: 'r1', b: 'r2', dir: 'x', at: 4400, from: 1000, to: 1900 }], windows: [] };
+  flat.rooms[0].rects = [[0, 0, 3000, 4000], [1000, 4000, 3000, 5000]]; flat.rooms[1].rects.push([-100, 5100, 3000, 9000]);
+  soundDoors(flat); assert.equal(flat.openings.length, 1); assert.equal(flat.rooms[0].area, 12.8); assert.ok(flat.rooms[1].rects.some((q) => q[1] === 4400 && q[3] === 5000));
+});

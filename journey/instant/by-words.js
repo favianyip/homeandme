@@ -194,8 +194,22 @@ export function fillCorners(flat, ink, M, mm) {
   }
 }
 
+/** A doorway drawn inside a room: the small floor beyond it belongs to the room it leads to. */
+function pastDoors(flat) {
+  const close = (p, q) => p.some((a) => q.some((b) => Math.max(a[0], b[0]) - Math.min(a[2], b[2]) < 300 && Math.max(a[1], b[1]) - Math.min(a[3], b[3]) < 300 && Math.max(Math.min(a[2], b[2]) - Math.max(a[0], b[0]), Math.min(a[3], b[3]) - Math.max(a[1], b[1])) > 300));
+  for (const o of flat.openings) {
+    const [a, b] = [o.a, o.b].map((id) => flat.rooms.find((q) => q.id === id)), i = o.dir === 'x' ? 0 : 1, mid = (o.from + o.to) / 2; if (!a || !b) continue;
+    for (const [room, next] of [[a, b], [b, a]]) {
+      const r = room.rects.find((q) => q[1 - i] < o.at - 50 && q[3 - i] > o.at + 50 && q[i] < mid && q[i + 2] > mid), parts = r && splitRects(room.rects, { dir: o.dir, at: o.at, from: r[i], to: r[i + 2] }); if (!parts) continue;
+      const [less, rest] = parts.sort((p, q) => areaOf(p) - areaOf(q)); if (areaOf(less) > 2 || areaOf(less) < 0.4 || !close(less, next.rects)) continue;
+      room.rects = rest; room.area = +areaOf(rest).toFixed(2); next.rects = [...next.rects, ...less]; next.area = +areaOf(next.rects).toFixed(2); break;
+    }
+  }
+}
+
 /** One doorway is kept once, and a doorway with the same room on both sides of it is no doorway. */
 export function soundDoors(flat) {
+  pastDoors(flat);
   const kept = [], within = (o) => { const met = new Set(); for (const k of [0.15, 0.5, 0.85]) for (const d of [-350, -120, 120, 350]) { const t = o.from + (o.to - o.from) * k; met.add(o.dir === 'x' ? roomAt(flat, t, o.at + d) : roomAt(flat, o.at + d, t)); } return met.size === 1 && !met.has(null) && !met.has(undefined); };
   for (const o of flat.openings) if (!within(o) && !kept.some((k) => k.dir === o.dir && [k.a, k.b].includes(o.a) && [k.a, k.b].includes(o.b) && Math.abs(k.at - o.at) < 300 && Math.min(k.to, o.to) > Math.max(k.from, o.from))) kept.push(o);
   flat.openings = kept;
