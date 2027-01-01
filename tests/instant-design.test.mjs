@@ -30,6 +30,14 @@ test('a drawn plan is found, traced and named', () => {
   const flat = readPlan(rgba, W, H, { sqm: 90 }); assert.ok(flat.ok); const n = (k) => flat.rooms.filter((r) => r.kind === k).length;
   assert.equal(n('living'), 1); assert.equal(n('kitchen'), 1); assert.equal(n('main') + n('bedroom'), 2); assert.ok(flat.openings.some((o) => o.a === 'out'), 'front door'); assert.ok(flat.windows.length >= 4);
 });
+test('a half folded toilet door and a door-and-a-half entrance are read at their full width', () => {
+  const flat = sampleFlat(), { rgba, W, H } = drawPlan(flat), mm = 11, M = 30, dot = (x, y) => { const p = (Math.round(y / mm + M) * W + Math.round(x / mm + M)) * 4; rgba[p] = rgba[p + 1] = rgba[p + 2] = 30; };
+  const line = (x0, y0, x1, y1) => { for (let t = 0; t <= 1; t += 0.004) dot(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t); }, arc = (x, y, r, from, to) => { for (let t = 0; t <= 1; t += 0.004) dot(x + r * Math.cos(from + (to - from) * t), y + r * Math.sin(from + (to - from) * t)); };
+  for (const [a, b] of [['r2', 'r4'], ['r5', 'r1']]) { const o = flat.openings.find((q) => q.a === a && q.b === b), v = (o.to - o.from) * 0.63; line(o.from, o.at, o.from + v / 2, o.at + 320); line(o.from + v / 2, o.at + 320, o.from + v, o.at); }   // the V covers 504 of 800 mm
+  const front = flat.openings.find((o) => o.a === 'out'), y = front.at - 50, big = 760, small = front.to - front.from - big; line(front.from, y, front.from, y - big); arc(front.from, y, big, -Math.PI / 2, 0); line(front.to, y, front.to, y - small); arc(front.to, y, small, -Math.PI / 2, -Math.PI);
+  const got = readPlan(rgba, W, H, { sqm: 90 }), kind = (id) => (got.rooms.find((r) => r.id === id) || {}).kind, wide = (o) => o.to - o.from, baths = got.openings.filter((o) => [o.a, o.b].some((id) => kind(id) === 'bath'));
+  assert.equal(baths.length, 2); for (const o of baths) assert.ok(wide(o) > 720 && wide(o) < 880, `toilet door ${wide(o)}`); const main = got.openings.filter((o) => o.a === 'out' || o.b === 'out'); assert.equal(main.length, 1); assert.ok(wide(main[0]) > 900 && wide(main[0]) < 1100, `main door ${wide(main[0])}`);
+});
 test('printed names win, but a kitchen printed inside the living room does not rename it', () => {
   const { rgba, W, H } = drawPlan(sampleFlat()), at = (x, y) => ({ x: x / 11 + 30, y: y / 11 + 30 });
   const flat = readPlan(rgba, W, H, { sqm: 90, words: [{ t: 'STUDY', ...at(1, 1) }, { t: 'LIVING / DINING', ...at(8000, 3000) }, { t: 'KITCHEN', ...at(8000, 5000) }] }); assert.equal(flat.rooms.filter((r) => r.kind === 'living').length, 1);
