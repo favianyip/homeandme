@@ -81,7 +81,7 @@ window.HNM_JOURNEY = (function () {
     ['warm-concrete', 'Warm Concrete', 'Greige plaster, concrete-look stone, oak table.', 'refs/warm-concrete-2.webp'],
     ['coastal', 'Coastal', 'Chalk white, lightened wood, linen and rope.'],
     ['tropical', 'Tropical Resort', 'Rattan and teak, deep green, planting indoors.', 'refs/tropical-3.webp'],
-    ['cottagecore', 'Cottagecore', 'Cream cabinets, soft florals, vintage brass.'],
+    ['cottagecore', 'Cottagecore', 'Cream cabinets, soft florals, vintage brass.', OWN],
     ['biophilic', 'Biophilic Green', 'Planting, daylight, raw stone and wood.'],
     ['mediterranean', 'Mediterranean', 'Lime plaster, arches, hand-painted tile, wrought iron.'],
     ['dark-moody', 'Dark Moody', 'Deep walls, matte black, pooled lighting.'],
