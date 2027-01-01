@@ -582,6 +582,7 @@ journey/assets/layouts/warm-concrete-4-kitchen.webp
 journey/assets/layouts/warm-concrete-4-living.webp
 journey/assets/layouts/warm-concrete-4-plan.webp
 assets/designs/bohemian-living.webp
+assets/designs/cottagecore-living.webp
 assets/designs/cyberpunk-living.webp
 assets/designs/gamer-living.webp
 assets/designs/japandi-living.webp
