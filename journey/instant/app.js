@@ -127,7 +127,7 @@ function cutting() {
 function tapping() {
   $('traceMap').addEventListener('click', (e) => {
     if (S.tool !== 'add' && S.tool !== 'door') return; const [x, y] = spot(e);
-    if (S.tool === 'door') { let done; change(() => { done = setMainDoor(S.flat, x, y); }); if (done) { S.doorSure = true; pickTool(''); } else { S.flat = JSON.parse(S.past.pop()); $('doorNote').textContent = 'There is no outer wall there. Tap closer to the edge of your flat.'; } needs(); return; }
+    if (S.tool === 'door') { let done; change(() => { done = setMainDoor(S.flat, x, y); }); if (done) { pickTool(''); } else { S.flat = JSON.parse(S.past.pop()); $('doorNote').textContent = 'There is no outer wall there. Tap closer to the edge of your flat.'; } needs(); return; }
     const c = S.ink, mm = S.flat.mmPerPx, data = pixels(c), dark = (a, b) => { const i = Math.round(a / mm), j = Math.round(b / mm), n = (j * c.width + i) * 4; return i >= 0 && j >= 0 && i < c.width && j < c.height && data[n] + data[n + 1] + data[n + 2] < 510; };
     const box = growRoom(S.flat, dark, x, y, mm, S.span); if (!box) { $('addNote').textContent = 'No room with walls all round there. Tap the middle of a room that has no colour.'; return; }
     const lack = missing(S.flat); change(() => { S.chosen = addRoom(S.flat, box, lack && lack !== 'door' ? lack : 'bedroom').id; }); pickTool(''); drawRooms(); needs();
@@ -193,7 +193,7 @@ for (const n of ['dragover', 'dragleave', 'drop']) $('drop').addEventListener(n,
 $('sample').onclick = () => { S.flat = sampleFlat(); S.file = S.picture = S.ink = null; S.plan = ''; S.pages = []; S.past = []; showDesign(); };
 $('prev').onclick = () => { S.page--; showPage(); }; $('next').onclick = () => { S.page++; showPage(); };
 $('repick').onclick = showPage; $('build').onclick = () => { const lack = STEP && needs(true), ask = STEP && !lack && !S.doorSure; $('doorAsk').hidden = !ask; if (lack || ask) $(lack ? 'need' : 'doorAsk').scrollIntoView({ block: 'center' }); else showDesign(); };
-$('doorYes').onclick = () => { S.doorSure = true; $('doorAsk').hidden = true; showDesign(); }; $('doorNo').onclick = () => { $('doorAsk').hidden = true; pickTool('door'); $('trace').scrollIntoView({ block: 'center' }); }; $('back').onclick = () => { S.chosen = null; showRooms(); };
+$('doorYes').onclick = () => { S.doorSure = true; $('doorAsk').hidden = true; showDesign(); }; $('doorNo').onclick = () => { $('doorAsk').hidden = true; pickTool('door'); $('trace').scrollIntoView({ block: 'center' }); }; $('nameNo').onclick = () => { $('doorAsk').hidden = true; $('trace').scrollIntoView({ block: 'center' }); }; $('back').onclick = () => { S.chosen = null; showRooms(); };
 for (const k of Object.keys(TOOLS)) $(k).onclick = () => { S.chosen = null; drawRooms(); pickTool(S.tool === k ? '' : k); };
 $('undo').onclick = () => { S.flat = JSON.parse(S.past.pop()); S.chosen = null; $('sqm').value = S.flat.sqm; $('undo').hidden = !S.past.length; drawRooms(); needs(); };
 $('kind').onchange = (e) => change(() => setKind(S.flat, S.chosen, e.target.value));

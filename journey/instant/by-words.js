@@ -194,6 +194,13 @@ export function fillCorners(flat, ink, M, mm) {
   }
 }
 
+/** One doorway is kept once, and a doorway with the same room on both sides of it is no doorway. */
+export function soundDoors(flat) {
+  const kept = [], within = (o) => { const met = new Set(); for (const k of [0.15, 0.5, 0.85]) for (const d of [-350, -120, 120, 350]) { const t = o.from + (o.to - o.from) * k; met.add(o.dir === 'x' ? roomAt(flat, t, o.at + d) : roomAt(flat, o.at + d, t)); } return met.size === 1 && !met.has(null) && !met.has(undefined); };
+  for (const o of flat.openings) if (!within(o) && !kept.some((k) => k.dir === o.dir && [k.a, k.b].includes(o.a) && [k.a, k.b].includes(o.b) && Math.abs(k.at - o.at) < 300 && Math.min(k.to, o.to) > Math.max(k.from, o.from))) kept.push(o);
+  flat.openings = kept;
+}
+
 /** A bathroom has one door, and never opens into another bathroom that has its own: a second way is a basin or a screen. Of two
  *  doors seen the surer swing stays. */
 export function oneDoorPerBath(flat) {

@@ -30,3 +30,9 @@ test('without colour the names come from words, sizes and doors as before', () =
   const plain = nameRooms(flat()); assert.equal(plain.rooms.find((r) => r.id === 'r1').kind, 'main'); assert.equal(nameRooms(flat(), [{ t: 'KITCHEN', x: 150, y: 150 }]).rooms.find((r) => r.id === 'r1').kind, 'kitchen');
   assert.equal(nameRooms(flat(), [{ t: 'KITCHEN', x: 150, y: 150 }], 10, new Map([['r1', false], ['r2', false]])).rooms.find((r) => r.id === 'r1').kind, 'main', 'a wooden floor is not a kitchen');
 });
+
+test('a brochure that prints two names on one open floor shows two rooms', () => {
+  const open = () => ({ mmPerPx: 10, rooms: [{ id: 'r1', kind: '', area: 23, rects: [[0, 0, 5000, 3600], [3000, 3600, 5000, 6100]] }], openings: [], windows: [] }), wet = new Map([['r1', false]]), living = { t: 'LIVING', x: 250, y: 180 };
+  const two = nameRooms(open(), [living, { t: 'KITCHEN', x: 400, y: 500 }], 10, wet); assert.equal(two.rooms.length, 2); assert.ok(two.openings.length, 'open to each other');
+  assert.equal(nameRooms(open(), [living], 10, wet).rooms.length, 1);
+});

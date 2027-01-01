@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import vm from 'node:vm';
 
 import { printedArea } from '../journey/instant/area.js';
-import { printedRooms, splitNamedRooms } from '../journey/instant/by-words.js';
+import { printedRooms, soundDoors, splitNamedRooms } from '../journey/instant/by-words.js';
 import { addRoom, linkRooms, missing, setMainDoor } from '../journey/instant/edit.js';
 import { growRoom } from '../journey/instant/grow.js';
 import { lettersOnly, readWords, spelled } from '../journey/instant/lettering.js';
@@ -89,6 +89,11 @@ test('a coloured brochure plan is never cleaned like a photo', () => {
   const out = straighten(pic, W, H); assert.ok(!out || out[(150 * W + 150) * 4] < 200);
 });
 
-test('a customer confirms the main door before the design is made', () => {
-  const page = readFileSync(new URL('../journey/instant.html', import.meta.url), 'utf8'); for (const id of ['doorAsk', 'doorYes', 'doorNo']) assert.ok(page.includes(`id="${id}"`));
+test('a customer confirms the rooms and the main door before the design is made', () => {
+  const page = readFileSync(new URL('../journey/instant.html', import.meta.url), 'utf8'); for (const id of ['doorAsk', 'doorYes', 'doorNo', 'nameNo']) assert.ok(page.includes(`id="${id}"`));
+});
+
+test('a doorway is kept once, and never in the middle of a room', () => {
+  const way = (a, b, dir, at, from, to) => ({ a, b, dir, at, from, to }), flat = { rooms: [room('r1', 'bedroom', [0, 0, 3000, 3000]), room('r2', 'hall', [3100, 0, 4200, 3000])], openings: [way('r1', 'r2', 'y', 3030, 500, 1400), way('r2', 'r1', 'y', 3080, 560, 1380), way('r1', 'r2', 'x', 1500, 800, 1700), way('out', 'r2', 'x', 3050, 3200, 4100)] };
+  soundDoors(flat); assert.deepEqual(flat.openings.map((o) => [o.a, o.at]), [['r1', 3030], ['out', 3050]]);
 });

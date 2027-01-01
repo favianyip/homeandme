@@ -12,7 +12,7 @@
 
 import { closeWays, fillHollow, findWays, sheetWalls, swings } from './doorways.js';
 import { factsOf, settle } from './names.js';
-import { addNamedRooms, agreement, dropStray, oneDoorPerBath, joinUnnamed, printedRooms, readGate, readSheetDoors, readSheetWindows, splitNamedRooms, fillCorners } from './by-words.js';
+import { addNamedRooms, agreement, dropStray, oneDoorPerBath, joinUnnamed, printedRooms, readGate, readSheetDoors, readSheetWindows, splitNamedRooms, soundDoors, fillCorners } from './by-words.js';
 import { addPassages, reachWalls, secondBath } from './grow.js';
 
 export const FORMAT = 'hnm-flat-v1';
@@ -650,7 +650,7 @@ export function readPlan(rgba, W, H, { sqm = 90, words = [], trace = null } = {}
     if (named || (gate && marks.length && home.rooms.some(shut))) readSheetDoors(home, line, ink, M, mm, marks, gate, named ? null : home.rooms.filter(shut));
     if (named) { readSheetWindows(home, ink, M, mm); }
   }
-  if (home) oneDoorPerBath(home); return home || { ok: false, reason: 'no-rooms' };
+  if (home) { soundDoors(home); oneDoorPerBath(home); } return home || { ok: false, reason: 'no-rooms' };
 }
 
 function finish(r, g, M, words, marks, rgba, W0, H0) {
@@ -928,6 +928,13 @@ const TILED = ['kitchen', 'bath', 'shelter', 'yard'], LIVED = ['living', 'main',
 /** Name every room: printed words first, then floor colour, size, doors, windows, wall thickness and the flat type.
  *  wet: which rooms have a tiled floor, by room id, where the plan shows it (tiledFloors). */
 export function nameRooms(flat, words = [], mm = flat.mmPerPx, wet = new Map(), marks = []) {
+  const bare = structuredClone(flat), lacks = (f) => [['kitchen'], ['main', 'bedroom']].filter((kinds) => !f.rooms.some((q) => kinds.includes(q.kind))).length; giveNames(flat, words, mm, wet, marks);
+  if (!wet.size || marks.length || !lacks(flat)) return flat;
+  twoNames(bare, words, mm); giveNames(bare, words, mm, wet, marks); if (lacks(bare) >= lacks(flat)) return flat;
+  return Object.assign(flat, bare, { likeness: Math.min(flat.likeness, bare.likeness) });   // a way of reading that needs this help wins over no other way
+}
+
+function giveNames(flat, words, mm, wet, marks) {
   const { said, stoves } = printedNames(flat, words, marks, mm, wet), plain = structuredClone(flat); for (const q of plain.rooms) q.kind = '';
   guessNames(flat, said, stoves, wet);
   const look = (f) => settle(factsOf(f, { wet, said, sure: marks.length > 0, wide: new Map(f.rooms.map((q) => [q.id, clearWidth(q.rects)])) }), f.rooms.map((q) => q.kind));
@@ -935,6 +942,16 @@ export function nameRooms(flat, words = [], mm = flat.mmPerPx, wet = new Map(), 
   let best = look(flat); if (plain.rooms.length !== flat.rooms.length) { const other = look(plain); if (other.score > best.score) { best = other; Object.assign(flat, plain); } }
   flat.rooms.forEach((q, i) => { q.kind = best.kinds[i]; }); flat.likeness = +best.score.toFixed(2);
   return tidyNames(flat);
+}
+
+/** A brochure that prints two names on one floor shows two rooms: an open kitchen, or a bed behind a partition too thin to see.
+ *  Only for a home that has no kitchen or no bedroom without it: "dry kitchen" is often printed in the living room as well. */
+function twoNames(flat, words, mm) {
+  for (const [re, low] of [[/KITCHEN/i, 3.5], [/BED/i, 6]]) for (const room of [...flat.rooms]) {
+    const on = (rects, r) => words.some((w) => r.test(w.t) && hits(rects, w.x * mm, w.y * mm)), other = /LIVI|DINING/i; if (!on(room.rects, re) || !on(room.rects, other)) continue;
+    const apart = (a, b) => a.area >= low && b.area >= low && Math.min(a.area, b.area) <= 15 && [[a, b], [b, a]].some(([p, q]) => on(p.rects, re) && !on(p.rects, other) && on(q.rects, other) && !on(q.rects, re));
+    splitOff(flat, room, '', apart);
+  }
 }
 
 /** Printed names by room id, and where the word kitchen stands. */
