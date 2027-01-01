@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import vm from 'node:vm';
 
+import { printedArea } from '../journey/instant/area.js';
 import { printedRooms, splitNamedRooms } from '../journey/instant/by-words.js';
 import { addRoom, linkRooms, missing, setMainDoor } from '../journey/instant/edit.js';
 import { growRoom } from '../journey/instant/grow.js';
@@ -73,4 +74,21 @@ test('the upload page takes photos and large files, and the request itself still
   const box = { window: {}, setTimeout, clearTimeout }; vm.runInNewContext(readFileSync(new URL('../journey/send.js', import.meta.url), 'utf8'), box); const { pickProblem, planProblem } = box.window.HNM_SEND, file = (name, type, size) => ({ name, type, size });
   assert.equal(pickProblem(file('plan.jpg', 'image/jpeg', 8e6)), ''); assert.equal(pickProblem(file('brochure.pdf', 'application/pdf', 4e7)), ''); assert.match(pickProblem(file('a.pdf', 'application/pdf', 9e7)), /60 MB/); assert.match(pickProblem(file('a.docx', 'application/msword', 100)), /cannot be read/);
   assert.ok(planProblem(file('plan.jpg', 'image/jpeg', 8e6))); assert.ok(planProblem(file('brochure.pdf', 'application/pdf', 4e7))); assert.equal(planProblem(file('plan.pdf', 'application/pdf', 2e5)), '');
+});
+
+test('the floor area printed above a plan is read for that plan only, also from unsure letters', () => {
+  const line = (text, x, y) => text.split(' ').map((t, i) => at(t, x + i * 20, y)), words = [...line('Approx. Floor Area 40sqm', 100, 80), ...line('Approx Foor Ar 93 gm', 600, 80), ...line('Floor Area 110 sqm', 100, 900)];
+  const box = (x, y) => ({ x, y, w: 300, h: 300 });
+  assert.equal(printedArea(words, box(100, 100)), 40); assert.equal(printedArea(words, box(600, 100)), 93); assert.equal(printedArea(words, box(100, 920)), 110);
+  assert.equal(printedArea(words, box(600, 500)), 0); assert.equal(printedArea(line('LIVING 3000', 100, 80), box(100, 100)), 0);
+});
+
+test('a coloured brochure plan is never cleaned like a photo', () => {
+  const W = 300, H = 300, pic = new Uint8ClampedArray(W * H * 4).fill(255);
+  for (let y = 60; y < 240; y++) for (let x = 40; x < 260; x++) pic.set(x < 46 || x > 253 || y < 66 || y > 233 ? [20, 20, 20, 255] : [190, 178, 155, 255], (y * W + x) * 4);
+  const out = straighten(pic, W, H); assert.ok(!out || out[(150 * W + 150) * 4] < 200);
+});
+
+test('a customer confirms the main door before the design is made', () => {
+  const page = readFileSync(new URL('../journey/instant.html', import.meta.url), 'utf8'); for (const id of ['doorAsk', 'doorYes', 'doorNo']) assert.ok(page.includes(`id="${id}"`));
 });

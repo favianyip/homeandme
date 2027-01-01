@@ -20,6 +20,9 @@ export function flatten(rgba, W, H) {
   return out;
 }
 
+/** A picture made on a computer has pure white paper; a photo has hardly any. Its greys and colours are drawn, not shadows. */
+const drawn = (rgba) => { let white = 0; for (let i = 0; i < rgba.length; i += 28) if (Math.min(rgba[i], rgba[i + 1], rgba[i + 2]) >= 250) white++; return white > (rgba.length / 28) * 0.12; };
+
 /** How uneven the paper is: the share of the sheet whose paper is much darker than the brightest paper on it. */
 export function uneven(rgba, W, H) {
   const cell = Math.max(8, Math.round(Math.max(W, H) / 30)), tones = [];
@@ -75,7 +78,7 @@ export function wipeTable(rgba, W, H) {
 
 /** The whole treatment: new pixels, or null when the picture is fine as it is. */
 export function straighten(rgba, W, H) {
-  let pic = uneven(rgba, W, H) > 0.12 ? flatten(rgba, W, H) : null; if (pic) wipeTable(pic, W, H); const now = pic || rgba, gray = new Uint8Array(W * H);
+  let pic = !drawn(rgba) && uneven(rgba, W, H) > 0.12 ? flatten(rgba, W, H) : null; if (pic) wipeTable(pic, W, H); const now = pic || rgba, gray = new Uint8Array(W * H);
   for (let i = 0; i < gray.length; i++) gray[i] = (now[i * 4] * 77 + now[i * 4 + 1] * 151 + now[i * 4 + 2] * 28) >> 8;
   const corners = cornersOf(gray, W, H); if (corners) pic = pull(now, W, H, corners);
   return pic;

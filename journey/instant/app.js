@@ -1,5 +1,6 @@
 // Home & Me instant design: the page. Floor plan in, furnished 3D flat out, all on the customer's own device.
 import { KINDS, edgesOf } from './read-plan.js';
+import { printedArea } from './area.js';
 import { openPlan, picturePage } from './pages.js';
 import { addRoom, cutRoom, joinRooms, linkRooms, missing, neighbours, removeRoom, resize, setKind, setMainDoor } from './edit.js';
 import { growRoom } from './grow.js';
@@ -46,8 +47,8 @@ async function take(file) {
   if (S.pages[0].image) try { busy('Straightening your plan'); await paint(); const p = S.pages[0], pic = await p.draw([0, 0, p.w, p.h], Math.min(3000, Math.max(p.w, p.h, 2000))), clean = await ask('straighten', pic); if (clean) S.pages = [picturePage(canvasFrom(clean, pic.width, pic.height))]; } catch (e) { /* read as it is */ }
   S.found.clear(); S.crop = null; busy(S.pages.length > 1 ? 'Looking for floor plans' : 'Finding your flat'); let best = null;
   // a page with several drawn plans is where flat layouts are shown, so it opens first. Only when no page has a sure plan does the search go further
-  const look = async (hard) => { for (let i = 0; i < S.pages.length; i++) { const list = await plansOn(i, hard), rank = [list.filter((q) => q.sure).length, list.length ? list[0].score : 0]; if (list.length && (!best || rank[0] > best.rank[0] || (rank[0] === best.rank[0] && rank[1] > best.rank[1]))) best = { rank, page: i }; } };
-  try { if (S.pages.length === 1) await look('grow'); else { await look(false); if (!best || !best.rank[0]) await look(true); else await plansOn(best.page, 'grow'); } } catch (e) { /* the customer can still draw the box */ }
+  const look = async (hard, from = 0, to = S.pages.length) => { for (let i = from; i < Math.min(to, S.pages.length); i++) { const list = await plansOn(i, hard), rank = [list.filter((q) => q.sure).length, list.length ? list[0].score : 0]; if (list.length && (!best || rank[0] > best.rank[0] || (rank[0] === best.rank[0] && rank[1] > best.rank[1]))) best = { rank, page: i }; } };
+  try { if (S.pages.length === 1) await look('grow'); else { await look(false, 0, 24); if (!best || !best.rank[0]) await look(false, 24); if (!best || !best.rank[0]) await look(true, 0, 24); else await plansOn(best.page, 'grow'); } } catch (e) { /* the customer can still draw the box */ }
   S.page = best ? best.page : 0; const list = S.found.get(S.page) || [];
   if (S.pages.length === 1 && list.length === 1 && list[0].sure) return read(list[0]); busy(''); showPage();
 }
@@ -80,15 +81,20 @@ async function legible(p, box) {
   }
   const k = 1000 / Math.max(pic.width, pic.height); return { picture: best.way, sheet: scaled(best.sheet ? canvasFrom(best.sheet, best.way.width, best.way.height) : best.way, 1000), words: best.words.map((w) => ({ t: w.t, x: w.x * k, y: w.y * k })) };
 }
+/** The floor area above a plan in a brochure that holds its words as a picture. */
+async function pictured(p, b) {
+  if (p.image || S.pages.length < 2) return 0;
+  try { const box = [Math.max(0, b.x - b.w * 0.1), Math.max(0, b.y - b.h * 0.35), b.w * 2, b.h * 0.4], top = await p.draw(box, 1400), k = Math.max(box[2], box[3]) / 1400, { letters } = await ask('letters', top); return printedArea((await wordsOn(letters, top.width, top.height)).map((w) => ({ t: w.t, x: box[0] + w.x * k, y: box[1] + w.y * k })), b); } catch (e) { return 0; }
+}
 async function read(b) {
   busy('Reading your rooms'); await paint(); const p = S.pages[S.page], m = Math.max(b.w, b.h) * 0.02, box = [Math.max(0, b.x - m), Math.max(0, b.y - m), 0, 0]; box[2] = Math.min(p.w, b.x + b.w + m) - box[0]; box[3] = Math.min(p.h, b.y + b.h + m) - box[1];
-  const k = 1000 / Math.max(box[2], box[3]), words = (await p.words().catch(() => [])).map((w) => ({ t: w.t, x: (w.x - box[0]) * k, y: (w.y - box[1]) * k })).filter((w) => w.x > 0 && w.y > 0 && w.x < box[2] * k && w.y < box[3] * k); let flat = null, got = null;
-  try { got = named(words) > 2 ? { picture: await p.draw(box, 1400), sheet: await p.draw(box), words } : await legible(p, box); flat = await ask('read', got.sheet, { sqm: size(), words: got.words }); } catch (e) { flat = null; }
+  const k = 1000 / Math.max(box[2], box[3]), printed = await p.words().catch(() => []), sqm = printedArea(printed, b) || await pictured(p, b) || size(), words = printed.map((w) => ({ t: w.t, x: (w.x - box[0]) * k, y: (w.y - box[1]) * k })).filter((w) => w.x > 0 && w.y > 0 && w.x < box[2] * k && w.y < box[3] * k); let flat = null, got = null;
+  try { got = named(words) > 2 ? { picture: await p.draw(box, 1400), sheet: await p.draw(box), words } : await legible(p, box); flat = await ask('read', got.sheet, { sqm, words: got.words }); } catch (e) { flat = null; }
   if (!flat || !flat.ok || flat.rooms.length < 2) { busy(''); await showPage(); $('pickLead').textContent = 'We could not read the rooms there. Drag a box close to the outer walls of your flat, or try a clearer copy of the plan.'; return; }
-  S.flat = linkRooms(flat); S.crop = box; S.picture = got.picture; S.ink = got.sheet; S.past = []; busy(''); showRooms();
+  S.flat = linkRooms(flat); S.crop = box; S.picture = got.picture; S.ink = got.sheet; S.past = []; S.doorSure = false; busy(''); showRooms();
 }
 function showRooms() {
-  stage('rooms'); const c = $('tracePic'), f = S.flat; $('sqm').value = f.sqm; $('repick').hidden = !S.pages.length; $('undo').hidden = !S.past.length; $('add').parentElement.hidden = !S.ink; pickTool('');
+  stage('rooms'); $('doorAsk').hidden = true; const c = $('tracePic'), f = S.flat; $('sqm').value = f.sqm; $('repick').hidden = !S.pages.length; $('undo').hidden = !S.past.length; $('add').parentElement.hidden = !S.ink; pickTool('');
   if (S.picture) { c.width = S.picture.width; c.height = S.picture.height; c.getContext('2d').drawImage(S.picture, 0, 0); const k = f.mmPerPx * 1000 / Math.max(S.picture.width, S.picture.height); S.span = [S.picture.width * k, S.picture.height * k]; } else { const all = f.rooms.flatMap((r) => r.rects); S.span = [Math.max(...all.map((q) => q[2])) + 200, Math.max(...all.map((q) => q[3])) + 200]; c.width = S.span[0] / 10; c.height = S.span[1] / 10; }
   drawRooms(); needs();
 }
@@ -121,7 +127,7 @@ function cutting() {
 function tapping() {
   $('traceMap').addEventListener('click', (e) => {
     if (S.tool !== 'add' && S.tool !== 'door') return; const [x, y] = spot(e);
-    if (S.tool === 'door') { let done; change(() => { done = setMainDoor(S.flat, x, y); }); if (done) pickTool(''); else { S.flat = JSON.parse(S.past.pop()); $('doorNote').textContent = 'There is no outer wall there. Tap closer to the edge of your flat.'; } needs(); return; }
+    if (S.tool === 'door') { let done; change(() => { done = setMainDoor(S.flat, x, y); }); if (done) { S.doorSure = true; pickTool(''); } else { S.flat = JSON.parse(S.past.pop()); $('doorNote').textContent = 'There is no outer wall there. Tap closer to the edge of your flat.'; } needs(); return; }
     const c = S.ink, mm = S.flat.mmPerPx, data = pixels(c), dark = (a, b) => { const i = Math.round(a / mm), j = Math.round(b / mm), n = (j * c.width + i) * 4; return i >= 0 && j >= 0 && i < c.width && j < c.height && data[n] + data[n + 1] + data[n + 2] < 510; };
     const box = growRoom(S.flat, dark, x, y, mm, S.span); if (!box) { $('addNote').textContent = 'No room with walls all round there. Tap the middle of a room that has no colour.'; return; }
     const lack = missing(S.flat); change(() => { S.chosen = addRoom(S.flat, box, lack && lack !== 'door' ? lack : 'bedroom').id; }); pickTool(''); drawRooms(); needs();
@@ -169,9 +175,11 @@ async function send() {
 
 /** What goes with the request is a PDF of up to 10 MB. A photo or a larger brochure is made into one here, from the pages that matter. */
 async function carry(pages) { let file = S.file; if (!sendable(file)) { busy('Preparing your plan'); await paint(); file = await smallPdf(pages, file.name); S.plan = file.name; } return FLOW.savePlan(file); }
+/** The pages of a brochure that show a plan, or its first pages when none was seen. */
+const withPlans = () => { const shown = S.pages.filter((_, i) => (S.found.get(i) || []).length); return (shown.length ? shown : S.pages).slice(0, 24); };
 /** The reader cannot read every plan: the customer may hand the rooms to our team, knowing that it takes longer. */
 async function toTeam() {
-  let more = {}; if (S.file && !sendable(S.file)) try { if (!S.pages.length) S.pages = await openPlan(S.file); const planSaved = await carry(S.stage === 'rooms' || S.stage === 'design' ? [S.pages[S.page]] : S.pages); more = { planName: S.plan, planSaved }; } catch (e) { return problem('We could not open that file. Please try another copy of your floor plan.'); }
+  let more = {}; if (S.file && !sendable(S.file)) try { if (!S.pages.length) S.pages = await openPlan(S.file); const planSaved = await carry(S.stage === 'rooms' || S.stage === 'design' ? [S.pages[S.page]] : withPlans()); more = { planName: S.plan, planSaved }; } catch (e) { return problem('We could not open that file. Please try another copy of your floor plan.'); }
   const st = J.styleById(S.look), t = J.THEMES[S.theme - 1]; FLOW.patch({ style: st.id, styleName: st.name, theme: S.theme - 1, themeName: t.n, rooms: null, roomsByTeam: true, ...more }); location.href = 'check.html';
 }
 
@@ -184,7 +192,8 @@ $('file').addEventListener('change', (e) => { take(e.target.files[0]); e.target.
 for (const n of ['dragover', 'dragleave', 'drop']) $('drop').addEventListener(n, (e) => { e.preventDefault(); $('drop').classList.toggle('is-over', n === 'dragover'); if (n === 'drop') take(e.dataTransfer.files[0]); });
 $('sample').onclick = () => { S.flat = sampleFlat(); S.file = S.picture = S.ink = null; S.plan = ''; S.pages = []; S.past = []; showDesign(); };
 $('prev').onclick = () => { S.page--; showPage(); }; $('next').onclick = () => { S.page++; showPage(); };
-$('repick').onclick = showPage; $('build').onclick = () => { if (STEP && needs(true)) $('need').scrollIntoView({ block: 'center' }); else showDesign(); }; $('back').onclick = () => { S.chosen = null; showRooms(); };
+$('repick').onclick = showPage; $('build').onclick = () => { const lack = STEP && needs(true), ask = STEP && !lack && !S.doorSure; $('doorAsk').hidden = !ask; if (lack || ask) $(lack ? 'need' : 'doorAsk').scrollIntoView({ block: 'center' }); else showDesign(); };
+$('doorYes').onclick = () => { S.doorSure = true; $('doorAsk').hidden = true; showDesign(); }; $('doorNo').onclick = () => { $('doorAsk').hidden = true; pickTool('door'); $('trace').scrollIntoView({ block: 'center' }); }; $('back').onclick = () => { S.chosen = null; showRooms(); };
 for (const k of Object.keys(TOOLS)) $(k).onclick = () => { S.chosen = null; drawRooms(); pickTool(S.tool === k ? '' : k); };
 $('undo').onclick = () => { S.flat = JSON.parse(S.past.pop()); S.chosen = null; $('sqm').value = S.flat.sqm; $('undo').hidden = !S.past.length; drawRooms(); needs(); };
 $('kind').onchange = (e) => change(() => setKind(S.flat, S.chosen, e.target.value));
