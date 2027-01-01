@@ -108,6 +108,7 @@ window.HNM_SEND = (function () {
         consentVersion: CONSENT_VERSION,
         planFilename: d.planName || '',
         planId: planId,
+        rooms: planId ? d.rooms || undefined : undefined,      // the rooms the customer confirmed on this floor plan
         hp: d.hp || '',
         page: 'journey'
       };

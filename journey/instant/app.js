@@ -4,6 +4,7 @@ import { openPlan } from './pages.js';
 import { cutRoom, joinRooms, neighbours, removeRoom, resize, setKind } from './edit.js';
 import { LOOKS } from './looks.js';
 import { sampleFlat } from './sample.js';
+import { confirmed } from './confirmed.js';
 import { advice } from './walkways.js';
 
 const $ = (id) => document.getElementById(id), J = window.HNM_JOURNEY, FLOW = window.HNM_FLOW, KEEP = 'hnm_instant_v1';
@@ -122,7 +123,7 @@ async function save() {
 /** Carry the choice into the usual request. A PDF plan goes along; nothing is sent until the customer taps Send there. */
 async function send() {
   const st = J.styleById(S.look), t = J.THEMES[S.theme - 1], more = { style: st.id, styleName: st.name, theme: S.theme - 1, themeName: t.n }, pdf = S.file && FLOW.PLAN && /\.pdf$/i.test(S.file.name) && S.file.size <= 10 * 1024 * 1024;
-  if (pdf) { const ok = await FLOW.savePlan(S.file); if (ok) Object.assign(more, { planName: S.file.name, planSaved: true }); } FLOW.patch(more); const had = FLOW.load(); location.href = had.name && had.wa && had.email && had.planName ? 'check.html' : 'upload.html';
+  if (pdf) { const ok = await FLOW.savePlan(S.file); if (ok) Object.assign(more, { planName: S.file.name, planSaved: true, rooms: confirmed(S.flat) }); } FLOW.patch(more); const had = FLOW.load(); location.href = had.name && had.wa && had.email && had.planName ? 'check.html' : 'upload.html';
 }
 
 /* ---------- start ---------- */

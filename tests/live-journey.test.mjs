@@ -167,6 +167,12 @@ test('what is sent: the checks on the floor plan step and the enquiry itself', a
   assert.deepEqual(Array.from(lead.styles), ['muji', 'theme:3']); assert.equal(lead.theme, 3);
   assert.match(lead.notes, /^Design: Muji\. Theme 3: Dining room\./);
   assert.equal(lead.planId, '0123456789abcdef'); assert.equal(lead.consent, true); assert.equal(lead.page, 'journey');
+  // the confirmed rooms go with their floor plan, and never without one
+  const rooms = { format: 'hnm-flat-v1', rooms: [{ id: 'r1', kind: 'living', rects: [[0, 0, 4000, 5000]] }], openings: [], windows: [] };
+  await S.send({ name: 'A', wa: '91234567', styleId: 'muji', styleName: 'Muji', themeNo: 3, themeName: 'Dining room', rooms }, file);
+  assert.deepEqual(JSON.parse(sent[3].body).rooms, rooms);
+  await S.send({ name: 'A', wa: '91234567', styleId: 'muji', styleName: 'Muji', themeNo: 3, themeName: 'Dining room', rooms }, null);
+  assert.equal(JSON.parse(sent[4].body).rooms, undefined);
   // the service being down never throws: the page gets ok:false and offers WhatsApp
   sandbox.fetch = async () => { throw new Error('down'); };
   const down = await S.send({ name: 'A', wa: '91234567', styleName: 'Muji', themeNo: 1, themeName: 'Open living' }, null);
