@@ -12,7 +12,8 @@
 
 import { closeWays, fillHollow, findWays, sheetWalls, swings } from './doorways.js';
 import { factsOf, settle } from './names.js';
-import { addNamedRooms, agreement, oneDoorPerBath, joinUnnamed, printedRooms, readSheetDoors, readSheetWindows, splitNamedRooms, fillCorners } from './by-words.js';
+import { addNamedRooms, agreement, dropStray, oneDoorPerBath, joinUnnamed, printedRooms, readGate, readSheetDoors, readSheetWindows, splitNamedRooms, fillCorners } from './by-words.js';
+import { addPassages, reachWalls, secondBath } from './grow.js';
 
 export const FORMAT = 'hnm-flat-v1';
 
@@ -565,6 +566,30 @@ function scaleOf({ cut, ids, W, H, mm, sqm }) {
   return n ? Math.sqrt((sqm * 0.985e6) / n) : mm;
 }
 
+/** The picture without its measuring lines: one thin line on its own, longer than a wall between two rooms, often right across them. */
+function withoutMeasures(g, W, H, mm) {
+  const out = g.slice(), long = 3600 / mm, wide = Math.round(280 / mm), dark = (p) => g[p] < 205;
+  for (const [n, len, d, e] of [[W, H, W, 1], [H, W, 1, W]]) for (let a = 4; a < n - 4; a++) for (let from = -1, last = -1, b = 0; b <= len; b++) {
+    const p = a * e + b * d; if (b < len && dark(p)) { if (from < 0) from = b; last = b; continue; } if (from < 0 || (b < len && b - last < 4)) continue;
+    const beside = (k) => { let c = 0; for (let t = from; t <= last; t++) if (dark(a * e + t * d + k * e)) c++; return c > (last - from) * 0.4; };
+    if (last - from > long) { let alone = true; for (let k = 3; k <= wide && alone; k++) for (const s of [k, -k]) if (a + s > 0 && a + s < n && beside(s)) { alone = false; break; } if (alone) for (let t = from; t <= last; t++) for (const s of [-1, 0, 1]) out[a * e + t * d + s * e] = 255; }
+    from = -1;
+  }
+  return out;
+}
+
+/** The ground a flat stands on with the walls between its rooms, in square millimetres. */
+function footOf(flat) {
+  const S = 50, all = flat.rooms.flatMap((q) => q.rects), x0 = Math.min(...all.map((r) => r[0])) - 500, y0 = Math.min(...all.map((r) => r[1])) - 500, w = Math.ceil((Math.max(...all.map((r) => r[2])) + 500 - x0) / S), h = Math.ceil((Math.max(...all.map((r) => r[3])) + 500 - y0) / S), on = new Uint8Array(w * h); let n = 0;
+  for (const r of all) for (let y = Math.floor((r[1] - y0) / S); y < (r[3] - y0) / S; y++) for (let x = Math.floor((r[0] - x0) / S); x < (r[2] - x0) / S; x++) on[y * w + x] = 1;
+  for (const v of close(on, w, h, 260 / S)) n += v; return n * S * S;
+}
+
+function rescale(flat, f) {
+  flat.mmPerPx *= f; for (const q of flat.rooms) { q.rects = q.rects.map((r) => r.map((v) => Math.round(v * f))); q.area = +(q.area * f * f).toFixed(2); }
+  for (const o of [...flat.openings, ...flat.windows]) for (const k of ['at', 'from', 'to']) o[k] = Math.round(o[k] * f);
+}
+
 /** Read a plan. rgba: the picture, W x H. sqm: the flat's floor area. words: [{t,x,y}] in the same pixels. */
 export function readPlan(rgba, W, H, { sqm = 90, words = [], trace = null } = {}) {
   const g = toGray(rgba, W, H);
@@ -611,11 +636,19 @@ export function readPlan(rgba, W, H, { sqm = 90, words = [], trace = null } = {}
     if (home && home.likeness > enough && full()) break;
     const cuts = tries.sort((a, b) => b.score - a.score).slice(0, 2); name(cuts.filter((t) => t.score > best.score - 6));
   }
-  if (home && marks.length) {
-    const mm = home.mmPerPx; addNamedRooms(home, g2, W2, H2, M, mm, marks); splitNamedRooms(home, marks, mm);
+  if (home) {
+    let mm = home.mmPerPx; const ink = (x, y) => g2[Math.round(y) * W2 + Math.round(x)] < 190, line = thinLine(g2, W2, H2), named = marks.length && home.way !== 'solid';
+    if (marks.length) {
+      const clean = withoutMeasures(g2, W2, H2, mm), wall = (x, y) => clean[Math.round(y) * W2 + Math.round(x)] < 190, inMm = (x, y) => wall(x / mm + M, y / mm + M);
+      const before = footOf(home); addNamedRooms(home, g2, W2, H2, M, mm, marks); dropStray(home, marks, mm); splitNamedRooms(home, printedRooms(words, mm, true), mm, wall, M); reachWalls(home, inMm, mm); secondBath(home, inMm, mm); addPassages(home, inMm, mm);
+      const f = Math.sqrt(before / footOf(home)); if (f < 0.96) { rescale(home, f); mm = home.mmPerPx; }   // rooms were missing when the scale was taken
+    }
     // solid walls stop at a doorway: their doors and windows are seen already
-    const ink = (x, y) => g2[Math.round(y) * W2 + Math.round(x)] < 190;
-    if (home.way !== 'solid') { fillCorners(home, ink, M, mm); readSheetDoors(home, thinLine(g2, W2, H2), M, mm, marks); readSheetWindows(home, ink, M, mm); }
+    if (named) fillCorners(home, ink, M, mm);
+    const gate = (marks.length || !home.openings.some((o) => o.a === 'out' || o.b === 'out')) && readGate(home, line, ink, W2, H2, M, mm, marks);
+    const shut = (q) => q.kind !== 'hall' && !home.openings.some((o) => o.a === q.id || o.b === q.id);
+    if (named || (gate && marks.length && home.rooms.some(shut))) readSheetDoors(home, line, ink, M, mm, marks, gate, named ? null : home.rooms.filter(shut));
+    if (named) { readSheetWindows(home, ink, M, mm); }
   }
   if (home) oneDoorPerBath(home); return home || { ok: false, reason: 'no-rooms' };
 }
@@ -803,7 +836,7 @@ export function splitRects(rects, cut) {
   return [mergeRects(first), mergeRects(rest)];
 }
 
-const areaOf = (rects) => rects.reduce((t, q) => t + (q[2] - q[0]) * (q[3] - q[1]), 0) / 1e6;
+export const areaOf = (rects) => rects.reduce((t, q) => t + (q[2] - q[0]) * (q[3] - q[1]), 0) / 1e6;
 
 /** Give the parts of a split room their own ids; doors and windows follow the floor they stand on. */
 export function applySplit(flat, room, parts, cut) {
