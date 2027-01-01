@@ -420,7 +420,7 @@ test('checking with no progress block: a designer prepares it; the page keeps lo
   await pg.answer({ step: 'preparing', state: 'checking', version: 1, words: 'A designer is preparing this design for you.' });
   assert.equal(pg.els('steps').hidden, true);
   assert.equal(pg.els('pbar').hidden, true);
-  assert.equal(pg.els('h1').textContent, 'A designer is preparing your design.');
+  assert.equal(pg.els('h1').textContent, 'Your plan is with our designer.');
   assert.equal(pg.els('liveWords').textContent, 'A designer is preparing this design for you.');
   assert.equal(pg.pollDelay(), 15000, 'it keeps looking: the design will turn ready');
   assert.equal(pg.els('alive').hidden, false);

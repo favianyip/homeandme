@@ -12,10 +12,12 @@ const SHORT = { living: 'Living', main: 'Main bedroom', kitchen: 'Kitchen', bedr
 const TINT = { living: '#e8c98f', kitchen: '#e2a58b', main: '#9fb8c9', bedroom: '#b7cbd6', bath: '#8fc3bd', shelter: '#b9b3ab', yard: '#c3cf9f', study: '#cdb8d6', balcony: '#a9cf9f', hall: '#efe0bd', store: '#cfc7bd' };
 // what each theme does in the 3D model
 const NOTES = ['Sofa facing a long, low TV console, with open floor between.', 'A full-height feature wall on another side, a curved sofa, a small table at the window where it fits, and open kitchen shelves.', 'A dining corner with a fixed bench, a small lounge, and a breakfast bar or island where it fits.', 'A slim TV with shelves or a desk beside it, the sofa set free of the window, and tall kitchen cupboards.'];
+// on the way to Send the customer confirms the rooms here; opened by itself this page is only a 3D preview
+const STEP = !!(FLOW.LIVE && FLOW.PLAN && FLOW.load().planSaved);
 const S = { file: null, pages: [], page: 0, found: new Map(), crop: null, flat: null, picture: null, chosen: null, past: [], look: 'scandinavian', theme: 1, view: null };
 
 /* ---------- moving between the steps ---------- */
-function stage(name) { S.stage = name; for (const el of document.querySelectorAll('[data-stage]')) el.hidden = el.dataset.stage !== name; window.scrollTo(0, 0); const h = document.querySelector(`[data-stage="${name}"] h1`); if (h) h.focus({ preventScroll: true }); if (name !== 'design' && S.view) S.view.sleep(); }
+function stage(name) { S.stage = name; $('railBox').hidden = $('byTeam').hidden = !STEP || name === 'design'; for (const el of document.querySelectorAll('[data-stage]')) el.hidden = el.dataset.stage !== name; window.scrollTo(0, 0); const h = document.querySelector(`[data-stage="${name}"] h1`); if (h) h.focus({ preventScroll: true }); if (name !== 'design' && S.view) S.view.sleep(); }
 function busy(text) { $('busyText').textContent = text || ''; $('busy').hidden = !text; }
 const paint = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r)));
 function problem(text) { busy(''); stage('start'); $('startErr').textContent = text; $('startErr').hidden = !text; }
@@ -29,9 +31,10 @@ function ask(job, canvas, options) {
 }
 
 /* ---------- 1. the file ---------- */
+const sendable = (file) => /\.pdf$/i.test(file.name) && file.size <= 10 * 1024 * 1024;   // what a request can carry
 const size = () => +(document.querySelector('[name=size]:checked') || {}).value || 0;
 async function take(file) {
-  if (!file) return; $('startErr').hidden = true; S.file = file; S.plan = file.name;
+  if (!file) return; if (STEP && !sendable(file)) return problem('Please use the PDF floor plan of your flat, up to 10 MB.'); $('startErr').hidden = true; S.file = file; S.plan = file.name;
   if (!size()) { $('sizeErr').hidden = false; $('drop').querySelector('.dz-title').textContent = file.name; document.querySelector('[name=size]').focus(); return; }
   busy('Opening your plan'); await paint();
   try { S.pages = await openPlan(file); } catch (e) { return problem({ type: 'Please choose a PDF, JPG or PNG of your floor plan.', size: 'That file is larger than 25 MB. Please choose a smaller one.' }[e.code] || 'We could not open that file. Please try another copy of your floor plan.'); }
@@ -93,7 +96,8 @@ function cutting() {
 /* ---------- 4. the design ---------- */
 async function showDesign() {
   busy('Furnishing your flat'); await paint(); stage('design');
-  try { if (!S.view) { const { DesignView } = await import('./view.js'); S.view = new DesignView($('view')); new ResizeObserver(() => S.view.resize()).observe($('view')); } S.view.resize(); S.view.setDesign(S.flat, S.theme, S.look); } catch (e) { console.error(e); busy(''); stage(S.flat.sample ? 'start' : 'rooms'); (S.flat.sample ? $('startErr') : $('roomsLead')).textContent = 'This browser cannot show 3D pictures. Please try a newer browser or another device.'; $('startErr').hidden = !S.flat.sample; return; }
+  try { if (!S.view) { const { DesignView } = await import('./view.js'); S.view = new DesignView($('view')); new ResizeObserver(() => S.view.resize()).observe($('view')); } S.view.resize(); S.view.setDesign(S.flat, S.theme, S.look); } catch (e) { console.error(e); busy(''); if (STEP && !S.flat.sample) return send();   // no 3D on this device: the rooms are still confirmed
+    stage(S.flat.sample ? 'start' : 'rooms'); (S.flat.sample ? $('startErr') : $('roomsLead')).textContent = 'This browser cannot show 3D pictures. Please try a newer browser or another device.'; $('startErr').hidden = !S.flat.sample; return; }
   rooms(); labels(); keep(); busy('');
 }
 function rooms() {
@@ -122,11 +126,17 @@ async function save() {
 }
 /** Carry the choice into the usual request. A PDF plan goes along; nothing is sent until the customer taps Send there. */
 async function send() {
-  const st = J.styleById(S.look), t = J.THEMES[S.theme - 1], more = { style: st.id, styleName: st.name, theme: S.theme - 1, themeName: t.n }, pdf = S.file && FLOW.PLAN && /\.pdf$/i.test(S.file.name) && S.file.size <= 10 * 1024 * 1024;
-  if (pdf) { const ok = await FLOW.savePlan(S.file); if (ok) Object.assign(more, { planName: S.file.name, planSaved: true, rooms: confirmed(S.flat) }); } FLOW.patch(more); const had = FLOW.load(); location.href = had.name && had.wa && had.email && had.planName ? 'check.html' : 'upload.html';
+  const st = J.styleById(S.look), t = J.THEMES[S.theme - 1], more = { style: st.id, styleName: st.name, theme: S.theme - 1, themeName: t.n }, pdf = S.file && FLOW.PLAN && sendable(S.file);
+  // the plan of an earlier visit to this page is already with the request; only its rooms can have changed
+  const again = !S.file && !!S.plan && FLOW.load().planName === S.plan;
+  if (pdf || again) { const planSaved = again || await FLOW.savePlan(S.file), rooms = confirmed(S.flat); Object.assign(more, { planName: S.plan, planSaved, rooms, roomsByTeam: !rooms }); keep(); } FLOW.patch(more); const had = FLOW.load(); location.href = had.name && had.wa && had.email && had.planName ? 'check.html' : 'upload.html';
 }
 
+/** The reader cannot read every plan: the customer may hand the rooms to our team, knowing that it takes longer. */
+function toTeam() { const st = J.styleById(S.look), t = J.THEMES[S.theme - 1]; FLOW.patch({ style: st.id, styleName: st.name, theme: S.theme - 1, themeName: t.n, rooms: null, roomsByTeam: true }); location.href = 'check.html'; }
+
 /* ---------- start ---------- */
+if (STEP) { FLOW.mountRail('rooms'); $('startHead').textContent = 'Now check your rooms.'; $('startLead').textContent = 'Choose your flat size. We read the rooms from your floor plan, and you tell us if they are right. Then we can start on your pictures at once.'; $('build').textContent = 'My rooms are right'; $('send').textContent = 'Continue to send'; $('toTeam').onclick = toTeam; $('file').accept = 'application/pdf,.pdf'; $('sample').parentElement.hidden = true; $('railBox').hidden = $('byTeam').hidden = false; }
 // the size may be chosen after the file: then the reading starts by itself
 $('sizes').addEventListener('change', () => { $('sizeErr').hidden = true; if (S.file && $('busy').hidden) take(S.file); });
 choices(); lasso(); cutting();

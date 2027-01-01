@@ -25,7 +25,7 @@
 
   <div class="jhead">
     <h1 id="h1">We&rsquo;re designing your home.</h1>
-    <p class="lead" id="lead">We prepare photos of your home in this design, our designer checks them, and we send you a private link. Free, usually within 1 working day.</p>
+    <p class="lead" id="lead">We prepare photos of your home in this design, our designer checks them, and they appear on this page. Free, usually within 1 working day.</p>
   </div>
 
   <!-- the progress bar (owner, 25 Nov 2026): percent, the current step in words, minutes left when known -->
@@ -80,12 +80,13 @@
 <script src="alive.js"></script>
 <script>
 (function () {
-  // the rail has the journey's four steps, all done once the request is sent
+  // the rail has the journey's steps, all done once the request is sent
   HNM_FLOW.mountRail('sent');
   var J = window.HNM_JOURNEY, s = HNM_FLOW.load();
   if (s.styleName) {
-    document.getElementById('lead').textContent = 'We prepare photos of your ' + s.styleName + ' home, our designer checks them, and we send you a private link. Free, usually within 1 working day.';
+    document.getElementById('lead').textContent = 'We prepare photos of your ' + s.styleName + ' home, our designer checks them, and they appear on this page. Free, usually within 1 working day.';
   }
+  var leadEl = document.getElementById('lead'), LEAD_DEFAULT = leadEl.textContent;
 
   // status.json lives on the Home & Me enquiry service (config.js HNM_PAGES). 26 Nov 2026 (owner: "i cant see weather
   // isit stuck or running"): every 15 s in the first 5 minutes and while the answer just changed, else once a minute;
@@ -242,8 +243,16 @@
     // is a designer preparing the design: keep looking, it turns to 'ready'.
     var byPerson = state === 'designer' || state === 'resubmit' || (state === 'checking' && !doc.progress);
     stepsEl.hidden = byPerson;
-    var head = !byPerson ? H1_DEFAULT : state === 'resubmit' ? 'We need a clearer floor plan.' : state === 'designer' ? 'A designer is looking at your plan.' : 'A designer is preparing your design.';
+    var head = !byPerson ? H1_DEFAULT : state === 'resubmit' ? 'We need a clearer floor plan.' : state === 'designer' ? 'A designer is looking at your plan.' : 'Your plan is with our designer.';
+    var lead = LEAD_DEFAULT;
+    if (state === 'checking' && doc.progress) {       // the pictures exist: only a person's check is left
+      head = 'Your pictures are made. A person is checking them.';
+      lead = 'You can close this page and come back to its link. The pictures appear here once they are approved, usually within 1 working day.';
+    } else if (state === 'checking') {                // no machine work is running: say so, so nobody waits in front of it
+      lead = 'Our designer makes this one by hand, usually within 1 working day. You do not need to wait here. Keep the link of this page.';
+    }
     if (h1.textContent !== head) h1.textContent = head;
+    if (leadEl.textContent !== lead) leadEl.textContent = lead;
     if (state === 'designer' || state === 'resubmit') {
       say(doc.words || (state === 'resubmit' ? 'We need a clearer floor plan to make your design. We message you on WhatsApp.'
                                              : 'Our designer is looking at your plan and will message you on WhatsApp.'));

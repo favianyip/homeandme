@@ -6,7 +6,7 @@
 (function () {
   'use strict';
   var KEY = 'hnm_journey_v1';
-  // live site: four steps, then "request received". Preview: the later sample screens too.
+  // live site: five steps (four while floor plan upload is closed), then "request received". Preview: the later sample screens too.
   var LIVE = window.HNM_LIVE === true;
   // A tester link (#tester=<key>): the key is kept on this device for the visit and taken out of the address bar.
   (function () {
@@ -36,13 +36,14 @@
     { id: 'upload', label: PLAN ? 'Floor plan' : 'Your details' },
     { id: 'style', label: 'Design' },
     { id: 'themes', label: 'Theme' },
+    { id: 'rooms', label: 'Rooms' },
     { id: 'check', label: 'Send' },
     { id: 'preparing', label: 'Designing' },
     { id: 'result', label: 'Your design' },
     { id: 'payment', label: 'Extras' },
     { id: 'ready', label: 'Ready' }
   ];
-  var STEPS = LIVE ? ALL_STEPS.slice(0, 4) : ALL_STEPS;
+  var STEPS = (LIVE ? ALL_STEPS.slice(0, 5) : ALL_STEPS).filter(function (st) { return PLAN || st.id !== 'rooms'; });
   function rail(currentId) {
     var i, cur = -1;
     for (i = 0; i < STEPS.length; i++) { if (STEPS[i].id === currentId) cur = i; }
@@ -79,8 +80,15 @@
       } catch (e) { rej(e); }
     });
   }
+  // Rooms confirmed on another floor plan do not belong to this one, nor does the 3D flat kept from it.
+  function forgetRooms() {
+    patch({ rooms: null, roomsByTeam: false });
+    try { sessionStorage.removeItem('hnm_instant_v1'); } catch (e) { /* private mode: nothing was kept */ }
+  }
+  // A floor plan goes on to Send once its rooms are confirmed, or once the customer leaves the rooms to our team.
+  function roomsSettled() { var s = load(); return !PLAN || !!s.rooms || s.roomsByTeam === true; }
   function savePlan(file) {
-    patch({ rooms: null });   // rooms confirmed on another floor plan do not belong to this one
+    forgetRooms();
     return openDb().then(function (db) {
       return new Promise(function (res, rej) {
         var tx = db.transaction('files', 'readwrite');
@@ -100,7 +108,7 @@
     }).catch(function () { return null; });
   }
   function clearPlan() {
-    patch({ rooms: null });
+    forgetRooms();
     return openDb().then(function (db) {
       return new Promise(function (res) {
         var tx = db.transaction('files', 'readwrite');
@@ -113,7 +121,7 @@
 
   window.HNM_FLOW = {
     load: load, save: save, patch: patch, mountRail: mountRail, requirePlan: requirePlan,
-    savePlan: savePlan, loadPlan: loadPlan, clearPlan: clearPlan,
+    savePlan: savePlan, loadPlan: loadPlan, clearPlan: clearPlan, roomsSettled: roomsSettled,
     STEPS: STEPS, LIVE: LIVE, PLAN: PLAN
   };
 })();

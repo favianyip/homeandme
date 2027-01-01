@@ -31,6 +31,7 @@
   <div class="form-card">
     <dl class="sum">
       <div id="rowPlan"><dt>Floor plan</dt><dd id="vPlan">Not added yet</dd></div>
+      <div id="rowRooms" hidden><dt>Rooms</dt><dd id="vRooms"></dd></div>
       <div><dt>Name</dt><dd id="vName">Not added yet</dd></div>
       <div><dt>WhatsApp</dt><dd id="vWa">Not added yet</dd></div>
       <div><dt>Email</dt><dd id="vEmail">Not given</dd></div>
@@ -38,6 +39,7 @@
       <div><dt>Theme</dt><dd id="vTheme">Theme 1</dd></div>
     </dl>
     <p class="truth"><a href="upload.html">Change your details</a></p>
+    <p class="truth" id="roomsLink" hidden><a href="instant.html">Check your rooms</a></p>
 
     <h2 class="sum__head">What happens next</h2>
     <ol class="steps steps--plain" id="nextSteps">
@@ -101,12 +103,21 @@
   }
 
   // ---- live site: a person reviews every request first, and Send really sends
-  document.getElementById('nextSteps').innerHTML =
-    '<li>Our designer looks at your floor plan, your design and your theme.</li>' +
-    '<li>We message you on WhatsApp to confirm the details.</li>' +
-    '<li>We design your flat in your theme and send you the photos, free.</li>';
+  function showRooms(rooms) {
+    document.getElementById('rowRooms').hidden = document.getElementById('roomsLink').hidden = false;
+    put('vRooms', rooms ? rooms.rooms.length + ' rooms, confirmed by you' : 'Our designer reads them from your plan');
+    document.getElementById('lead').textContent = rooms ? 'Your pictures are free. We start as soon as you send this.' : 'Your pictures are free. A designer starts with your plan, so this takes longer.';
+    document.getElementById('nextSteps').innerHTML = rooms
+      ? '<li>We furnish your flat in your theme and make four pictures. This takes about 5 minutes, longer when other homes are ahead of yours.</li>' +
+        '<li>A person checks the pictures, usually within 1 working day.</li>' +
+        '<li>They appear on your own page. You get its link right after you tap Send.</li>'
+      : '<li>Our designer reads the rooms from your floor plan.</li>' +
+        '<li>We message you on WhatsApp if something is unclear.</li>' +
+        '<li>We make your pictures and a person checks them, usually within 1 working day.</li>';
+  }
   document.getElementById('foot').textContent = 'Your floor plan and details are sent to Home & Me only when you tap Send.';
   var PLAN = HNM_FLOW.PLAN;
+  if (PLAN) showRooms(s.rooms);
   if (!PLAN) {
     // Floor plan upload is closed: the request goes without a plan, and the page says so.
     document.getElementById('rowPlan').remove();
@@ -121,6 +132,7 @@
   go.setAttribute('href', 'sent.html');
   if (s.sent && s.ref) { location.replace(/^[0-9a-f]{16}$/.test(s.planId || '') ? 'preparing.html?plan=' + s.planId : 'sent.html'); return; }
   if (HNM_SEND.nameProblem(s.name) || HNM_SEND.phoneProblem(s.wa) || HNM_SEND.emailProblem(s.email)) { location.replace('upload.html'); return; }
+  if (!HNM_FLOW.roomsSettled()) { location.replace('instant.html'); return; }   // the rooms come first
 
   var planFile = null, sending = false;
   var replan = document.getElementById('replan');
@@ -133,7 +145,13 @@
     var f = this.files && this.files[0];
     var bad = HNM_SEND.planProblem(f || null);
     showErr(bad);
-    if (!bad) { planFile = f; HNM_FLOW.patch({ planName: f.name, rooms: null }); details.rooms = null; document.getElementById('vPlan').textContent = f.name; }
+    if (bad) return;
+    planFile = f; document.getElementById('vPlan').textContent = f.name;
+    if (f.name === s.planName) return;                            // the same plan, asked for again: its rooms stay
+    HNM_FLOW.savePlan(f).then(function (ok) {                      // another plan: its rooms are confirmed first
+      HNM_FLOW.patch({ planName: f.name, planSaved: !!ok, roomsByTeam: !ok });
+      if (ok) location.href = 'instant.html'; else { details.rooms = null; showRooms(null); }
+    });
   });
 
   var details = {

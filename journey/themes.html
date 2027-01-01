@@ -119,7 +119,9 @@
     document.getElementById('tCarpentry').textContent = t.carpentry;
     document.getElementById('tSetup').textContent = t.setup;
     go.textContent = 'Choose theme ' + (cur + 1);
-    document.getElementById('own').href = 'instant.html#style=' + styleId + '&theme=' + (cur + 1);
+    var own = 'instant.html#style=' + styleId + '&theme=' + (cur + 1);
+    document.getElementById('own').href = own;
+    go.href = HNM_FLOW.roomsSettled() ? 'check.html' : own;      // the rooms are confirmed before the request is sent
     HNM_FLOW.patch({ theme: cur, themeName: t.n });
   }
 
