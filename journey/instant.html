@@ -23,11 +23,13 @@
 <main class="jmain" id="main">
   <noscript><div class="container"><p>This page needs JavaScript to draw your flat. You can still <a href="upload.html">send us your floor plan</a>.</p></div></noscript>
 
+  <div class="container wide" id="railBox" hidden><div data-rail></div></div>
+
   <!-- 1. the plan -->
   <section class="container wide jsplit" data-stage="start">
     <div class="jhead">
-      <h1 tabindex="-1">See your own flat, designed now.</h1>
-      <p class="lead">Add your floor plan. In under a minute you can walk through your rooms, fully furnished, and switch between 33 designs.</p>
+      <h1 tabindex="-1" id="startHead">See your own flat, designed now.</h1>
+      <p class="lead" id="startLead">Add your floor plan. In under a minute you can walk through your rooms, fully furnished, and switch between 33 designs.</p>
     </div>
     <div class="form-card">
       <fieldset class="field"><legend>How big is your flat?</legend>
@@ -106,6 +108,8 @@
       <p class="truth"><button type="button" class="linkbtn" id="back">Correct the rooms</button> <button type="button" class="linkbtn" data-restart>Use another plan</button></p>
     </div>
   </section>
+
+  <p class="container wide truth" id="byTeam" hidden>Rooms not right, or no plan found? <button type="button" class="linkbtn" id="toTeam">Let our designer read my plan</button>. That takes up to 1 working day instead of minutes.</p>
 
   <div class="busy" id="busy" role="status" hidden><p id="busyText"></p></div>
 </main>

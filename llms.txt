@@ -15,12 +15,13 @@ Homeowners in Singapore planning a renovation. The free design from a floor plan
 
 ## How to start a design request today
 
-The request has four steps and takes a few minutes. Start at https://homeandme.sg/journey/upload.html
+The request has five steps and takes a few minutes. Start at https://homeandme.sg/journey/upload.html
 
 1. Your floor plan and details: the PDF floor plan of your HDB flat, your name, WhatsApp number and email.
 2. Design: choose one of seven designs (Modern Classic, Muji, Scandinavian, Minimalist, Contemporary, Industrial, Modern Oriental).
 3. Theme: choose one of the design's four themes.
-4. Check and send: tick the consent box, then send. Nothing is sent until you tap Send.
+4. Rooms: check the rooms read from the floor plan, on your own device, and correct them if needed, or leave it to our designer.
+5. Check and send: tick the consent box, then send. Nothing is sent until you tap Send.
 
 After you send, a page shows how your design is going. A designer checks every design before it reaches you, and Home & Me messages you on WhatsApp. The design pictures are free. The pictures on the site are Home & Me design visuals, not photos of a finished home.
 

@@ -49,7 +49,7 @@ test('the home page starts the journey from every Start button and design card',
   assert.doesNotMatch(home, /opens soon/i);
 });
 
-test('the journey is live: four steps, then request received', () => {
+test('the journey is live: five steps, then request received', () => {
   assert.match(read('journey/config.js'), /^window\.HNM_LIVE = true;$/m);
   for (const page of journeyPages) {
     const html = read(`journey/${page}`);
@@ -292,4 +292,27 @@ test('tester mode: a key from the link goes with the floor plan, and only with i
   // flow.js takes the key out of the address bar
   assert.match(read('journey/flow.js'), /tester=\(\[A-Za-z0-9_-\]\{16,128\}\)/);
   assert.match(read('journey/flow.js'), /history\.replaceState\(null, '', location\.pathname \+ location\.search\)/);
+});
+
+test('a floor plan goes on to Send only once its rooms are confirmed or left to our team', () => {
+  const run = (state, upload = true) => {
+    const store = { hnm_journey_v1: JSON.stringify(state), hnm_instant_v1: '{}' };
+    const sandbox = { window: { HNM_LIVE: true, HNM_PLAN_UPLOAD: upload }, location: { hash: '' }, history: {}, JSON, Promise,
+      indexedDB: { open() { throw new Error('no storage'); } },
+      sessionStorage: { getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = v; }, removeItem: (k) => { delete store[k]; } } };
+    vm.runInNewContext(read('journey/flow.js'), sandbox);
+    return { flow: sandbox.window.HNM_FLOW, store };
+  };
+  assert.equal(run({ planName: 'a.pdf' }).flow.roomsSettled(), false, 'known-bad: the request that waited for nothing');
+  assert.equal(run({ rooms: { rooms: [] } }).flow.roomsSettled(), true);
+  assert.equal(run({ roomsByTeam: true }).flow.roomsSettled(), true);
+  assert.equal(run({}, false).flow.roomsSettled(), true, 'no floor plan, no rooms to confirm');
+  assert.deepEqual(Array.from(run({}).flow.STEPS, (s) => s.label), ['Floor plan', 'Design', 'Theme', 'Rooms', 'Send']);
+  assert.deepEqual(Array.from(run({}, false).flow.STEPS, (s) => s.label), ['Your details', 'Design', 'Theme', 'Send']);
+  const { flow, store } = run({ rooms: { rooms: [] }, roomsByTeam: true });
+  flow.savePlan({});
+  assert.equal(flow.roomsSettled(), false, 'another floor plan starts again');
+  assert.equal(store.hnm_instant_v1, undefined, 'the 3D flat of the old plan is gone');
+  assert.match(read('journey/themes.html'), /go\.href = HNM_FLOW\.roomsSettled\(\) \? 'check\.html' : own;/);
+  assert.match(read('journey/check.html'), /if \(!HNM_FLOW\.roomsSettled\(\)\) \{ location\.replace\('instant\.html'\); return; \}/);
 });
