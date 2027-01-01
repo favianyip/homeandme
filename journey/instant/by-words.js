@@ -70,14 +70,14 @@ export function readSheetDoors(flat, drawn, M, mm, marks) {
     const { room, out } = d.edge, dir = d.horiz ? 'x' : 'y', at = (d.at - M) * mm, from = (d.lo - M) * mm, to = (d.hi - M) * mm; doors.push({ room, other: beyond(dir, at, (from + to) / 2, out, room.id), dir, at, from, to, sure: d.sure, of: d });
   }
   doors.sort((a, b) => b.sure - a.sure); const kindAt = (q) => marks.filter((m) => q.rects.some((c) => m.x * mm > c[0] && m.x * mm < c[2] && m.y * mm > c[1] && m.y * mm < c[3])).map((m) => m.kind), near = (d) => flat.openings.some((o) => o.dir === d.dir && Math.abs(o.at - d.at) < 450 && Math.min(o.to, d.to) - Math.max(o.from, d.from) > 100);
-  const add = (d, a, b) => flat.openings.push({ a, b, dir: d.dir, at: Math.round(d.at), from: Math.round(d.from), to: Math.round(d.to) });
+  const add = (d, a, b) => flat.openings.push({ a, b, dir: d.dir, at: Math.round(d.at), from: Math.round(d.from), to: Math.round(d.to), swing: d.sure });
   const usual = flat.openings.filter((o) => (o.a === 'out' || o.b === 'out') && ['living', 'hall'].includes((flat.rooms.find((q) => q.id === o.a || q.id === o.b) || {}).kind)).map((o) => ({ ...o }))[0];
   // a way to nowhere is a way into the room behind it, or no way at all: the swing below finds the main door, and only without one the first look counts
   for (const o of flat.openings) if (o.a === 'out' || o.b === 'out') { const own = o.a === 'out' ? o.b : o.a, next = [-1, 1].map((s) => beyond(o.dir, o.at, (o.from + o.to) / 2, s, own)).find(Boolean); o.a = own; o.b = next ? next.id : ''; }
   flat.openings = flat.openings.filter((o) => o.b);
   const rank = (d) => { const k = kindAt(d.room), wide = d.to - d.from, hall = marks.filter((m) => m.kind === 'air').some((m) => { const a = d.dir === 'x' ? m.y * mm : m.x * mm, b = d.dir === 'x' ? m.x * mm : m.y * mm; return Math.abs(a - d.at) < 2200 && b > d.from - 3500 && b < d.to + 3500; }); return d.sure * 0.2 + (k.includes('living') ? 3 : k.includes('balcony') ? 2 : k.length ? -5 : 1) + (wide > 780 ? 1 : wide < 700 ? -2 : 0) + (hall ? 1.5 : 0); };
   const way = doors.filter((d) => !d.other && rank(d) > 2).sort((a, b) => rank(b) - rank(a))[0]; if (way) add(way, 'out', way.room.id); else if (usual) flat.openings.push(usual);
-  for (const d of doors) if (d.other && !near(d) && !(d.of.twin && (d.of.twin === way?.of || d.of.twin.lines < d.of.lines))) add(d, d.room.id, d.other.id);
+  for (const d of doors) if (d.other && !near(d) && !(d.of.twin && (d.of.twin === way?.of || (d.of.twin.lines < d.of.lines && doors.some((t) => t.of === d.of.twin && t.other))))) add(d, d.room.id, d.other.id);
 }
 
 /** Two different names in one room: it is divided at its narrowest place between them, where the door between the two was missed. */
@@ -90,11 +90,33 @@ export function splitNamedRooms(flat, marks, mm) {
   }
 }
 
+/** A small room with a bite out of its corner where a door leaf or a basin is drawn: the corner belongs to it, unless it is solid wall. */
+export function fillCorners(flat, ink, M, mm) {
+  for (const room of flat.rooms) {
+    if (!['bath', 'store', 'shelter', 'yard'].includes(room.kind)) continue; const r = room.rects, box = [Math.min(...r.map((q) => q[0])), Math.min(...r.map((q) => q[1])), Math.max(...r.map((q) => q[2])), Math.max(...r.map((q) => q[3]))];
+    let all = 0, open = 0, dark = 0; for (let y = box[1] + 20; y < box[3]; y += 40) for (let x = box[0] + 20; x < box[2]; x += 40) { all++; const q = roomAt(flat, x, y); if (q === room) continue; open++; if (q || ink(x / mm + M, y / mm + M)) dark++; }
+    if (open && open < all * 0.1 && dark < open * 0.5) { room.rects = [box]; room.area = +(((box[2] - box[0]) * (box[3] - box[1])) / 1e6).toFixed(2); }
+  }
+}
+
+/** A bathroom has one door, and never opens into another bathroom that has its own: a second way is a basin or a screen. Of two
+ *  doors seen the surer swing stays. */
+export function oneDoorPerBath(flat) {
+  const bath = (id) => (flat.rooms.find((q) => q.id === id) || {}).kind === 'bath', both = (o) => bath(o.a) && bath(o.b), ways = (room) => flat.openings.filter((o) => o.a === room.id || o.b === room.id);
+  for (const room of flat.rooms) if (bath(room.id) && ways(room).some((o) => !both(o))) { const shut = ways(room).filter(both); flat.openings = flat.openings.filter((o) => !shut.includes(o)); }
+  for (const room of flat.rooms) if (bath(room.id)) {
+    const all = ways(room), best = Math.max(0, ...all.map((o) => o.swing || 0)); if (!best) continue;
+    // a toilet bowl looks a little like a swing: a clear swing beats a gap in the wall, a doubtful one does not
+    const keep = best < 14 && all.some((o) => !o.swing) ? undefined : best; flat.openings = flat.openings.filter((o) => !all.includes(o) || o.swing === keep);
+  }
+  for (const o of flat.openings) delete o.swing;
+}
+
 /** A name on the sheet without a room: the space around the name becomes that room. */
 export function addNamedRooms(flat, gray, W, H, M, mm, marks) {
   const dark = (most) => (x, y) => { const i = Math.round(x / mm + M), j = Math.round(y / mm + M); return i >= 0 && j >= 0 && i < W && j < H && gray[j * W + i] < most; };
   for (const m of marks) if (m.kind !== 'air' && !roomAt(flat, m.x * mm, m.y * mm)) {
-    const box = [170, 205].reduce((got, most) => got || growRoom(flat, dark(most), m.x * mm, m.y * mm, mm, [(W - 2 * M) * mm, (H - 2 * M) * mm]), null);   // lines are paler on a photo
+    const box = [170, 205].reduce((got, most) => got || growRoom(flat, dark(most), m.x * mm, m.y * mm, mm, [(W - 2 * M) * mm, (H - 2 * M) * mm], m.kind === 'bath' ? 1.7 : 0.9), null);   // lines are paler on a photo
     if (!box) continue;
     addRoom(flat, box, m.kind);
   }

@@ -3,8 +3,12 @@
 
 /** The box around a point, grown until each side meets a wall or another room: [x0, y0, x1, y1] in mm, or null. A box too small for a
  *  room stopped at a shower screen: then only a wall, drawn with two lines or solid, may stop it.
- *  dark(x, y): ink at this place, in mm. step: one pixel in mm. size: [width, height] of the picture in mm. */
-export const growRoom = (...at) => grow(...at, false) || grow(...at, true);
+ *  dark(x, y): ink at this place, in mm. step: one pixel in mm. size: [width, height] of the picture in mm. least: the smallest such
+ *  room in square metres. */
+export function growRoom(flat, dark, x, y, step, size, least = 0.9) {
+  const at = [flat, dark, x, y, step, size], area = (b) => (b ? ((b[2] - b[0]) * (b[3] - b[1])) / 1e6 : 0), first = grow(...at, false); if (area(first) >= least) return first;
+  const wider = grow(...at, true); return area(wider) > area(first) ? wider : first;
+}
 
 function grow(flat, dark, x, y, step, size, double) {
   const taken = (a, b) => flat.rooms.some((q) => q.rects.some((r) => a > r[0] && a < r[2] && b > r[1] && b < r[3])); if (taken(x, y)) return null;

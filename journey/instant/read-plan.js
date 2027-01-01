@@ -12,7 +12,7 @@
 
 import { closeWays, fillHollow, findWays, sheetWalls, swings } from './doorways.js';
 import { factsOf, settle } from './names.js';
-import { addNamedRooms, agreement, joinUnnamed, printedRooms, readSheetDoors, readSheetWindows, splitNamedRooms } from './by-words.js';
+import { addNamedRooms, agreement, oneDoorPerBath, joinUnnamed, printedRooms, readSheetDoors, readSheetWindows, splitNamedRooms, fillCorners } from './by-words.js';
 
 export const FORMAT = 'hnm-flat-v1';
 
@@ -612,11 +612,12 @@ export function readPlan(rgba, W, H, { sqm = 90, words = [], trace = null } = {}
     const cuts = tries.sort((a, b) => b.score - a.score).slice(0, 2); name(cuts.filter((t) => t.score > best.score - 6));
   }
   if (home && marks.length) {
-    const mm = home.mmPerPx; addNamedRooms(home, g2, W2, H2, M, mm, marks); splitNamedRooms(home, marks, mm); if (home.way === 'solid') return home;   // solid walls stop at a doorway: its doors and windows are seen already
-    readSheetDoors(home, thinLine(g2, W2, H2), M, mm, marks);
-    readSheetWindows(home, (x, y) => g2[Math.round(y) * W2 + Math.round(x)] < 190, M, mm);
+    const mm = home.mmPerPx; addNamedRooms(home, g2, W2, H2, M, mm, marks); splitNamedRooms(home, marks, mm);
+    // solid walls stop at a doorway: their doors and windows are seen already
+    const ink = (x, y) => g2[Math.round(y) * W2 + Math.round(x)] < 190;
+    if (home.way !== 'solid') { fillCorners(home, ink, M, mm); readSheetDoors(home, thinLine(g2, W2, H2), M, mm, marks); readSheetWindows(home, ink, M, mm); }
   }
-  return home || { ok: false, reason: 'no-rooms' };
+  if (home) oneDoorPerBath(home); return home || { ok: false, reason: 'no-rooms' };
 }
 
 function finish(r, g, M, words, marks, rgba, W0, H0) {
