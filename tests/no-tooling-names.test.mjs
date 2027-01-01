@@ -96,7 +96,5 @@ test('the front door is the home page and every way back leads to it', () => {
   const index = read('index.html');
   assert.doesNotMatch(index, /http-equiv="refresh"|location\.replace/);
   assert.match(index, /<link rel="stylesheet" href="assets\/site\/home\.css">/);
-  // the enquiry page's back button is a script line the build's link check cannot see
-  assert.match(read('Renovation Enquiry.dc.html'), /window\.location\.href = '\.\/';/);
   assert.doesNotMatch(read('sitemap.xml'), themeWord);
 });

@@ -52,3 +52,27 @@ test('the field is on the upload page, saved on Continue, removed with the plan 
   assert.match(upload, /var uErr = \(PLAN && uEl\) \? HNM_SEND\.unitProblem\(uEl\.value\) : '';/);
   assert.match(read('journey/check.html'), /planName: s\.planName, planUnit: s\.planUnit \|\| '',/);
 });
+
+// 26 Dec 2026, found by fuzzing: the file name was cut inside a character, and an odd name stopped Send for good.
+test('any file name travels in whole characters, and never stops the request', async () => {
+  const names = ['我的新家四房式组屋平面图最终版本.pdf', '😀'.repeat(60) + '.pdf', 'cut\ud83d.pdf', 'a'.repeat(500), '', '100%.pdf'];
+  for (const name of names) {
+    const sent = [];
+    const result = await sender(sent).send({ name: 'A', wa: '91234567', email: 'a@b.sg', styleName: 'Minimalist' },
+      { name, type: 'application/pdf', size: 2048 });
+    assert.equal(result.ok, true, name);
+    const header = sent[0].headers['X-Plan-Filename'];
+    assert.ok(header.length > 0 && header.length <= 120, name);
+    assert.doesNotThrow(() => decodeURIComponent(header), name);
+  }
+  const sent = [];
+  await sender(sent).send({}, { name: 'my plan.pdf', type: 'application/pdf', size: 1 });
+  assert.equal(sent[0].headers['X-Plan-Filename'], 'my%20plan.pdf', 'an ordinary name is unchanged');
+  assert.doesNotThrow(() => sender([]).whatsappLink({ name: 'A\ud83d', styleName: 'Muji' }, 'HNM-1'));
+});
+
+test('an empty file is refused on the floor plan step', () => {
+  const S = sender([]);
+  assert.match(S.planProblem({ name: 'plan.pdf', type: 'application/pdf', size: 0 }), /cannot be read/);
+  assert.equal(S.planProblem({ name: 'plan.pdf', type: 'application/pdf', size: 1 }), '');
+});

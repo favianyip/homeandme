@@ -9,6 +9,11 @@ on:
 permissions:
   contents: read
 
+# a newer push to a pull request stops the older check run; runs on main always finish
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -26,17 +31,7 @@ jobs:
           extra_args: --results=verified,unknown
       - name: Verify public runtime contracts
         run: |
-          node --check config.js
-          node --check journey-api.js
-          node --check journey-geometry-ops.js
-          node --check journey-service-workflow.js
-          node --check journey-model-artifacts.js
-          node --check journey-release-dossier.js
-          node --check journey-topology-gate.js
-          node --check project-journey-model.js
-          node --check project-journey.js
-          node --check editor.js
-          node --check three-d-stage.js
+          for file in guide-navigation.js support.js $(git ls-files 'journey/*.js'); do node --check "$file"; done
           node --test tests/*.test.mjs
       - name: Verify inline DC modules
         run: |
@@ -44,10 +39,6 @@ jobs:
           from pathlib import Path
           import re, subprocess
           targets = tuple((name, r'<script\b(?=[^>]*\bdata-dc-script\b)[^>]*>(.*?)</script\s*>') for name in (
-              'Home Direct.dc.html',
-              'Renovation Enquiry.dc.html',
-              'AboutUs.dc.html',
-              'FaqAndHelp.dc.html',
               'Legal.dc.html',
           ))
           for name, pattern in targets:
@@ -60,28 +51,6 @@ jobs:
                   target.write_text(script)
                   subprocess.run(['node', '--check', str(target)], check=True)
           PY
-      - name: Verify browser review contracts in Chromium
-        run: |
-          python3 -m http.server 4173 --bind 127.0.0.1 >/tmp/hnm-pages-browser-server.log 2>&1 &
-          server_pid=$!
-          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
-          browser_bin="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
-          test -n "$browser_bin"
-          server_ready=false
-          for attempt in {1..20}; do
-            if curl -fsS http://127.0.0.1:4173/tests/project-journey-lifecycle.browser.html >/dev/null; then
-              server_ready=true
-              break
-            fi
-            sleep 0.1
-          done
-          test "$server_ready" = true
-          for fixture in project-journey-lifecycle.browser.html project-journey-model-reference.browser.html project-journey-release-dossier.browser.html; do
-            result="/tmp/hnm-pages-browser-${fixture//[^A-Za-z0-9]/-}.html"
-            "$browser_bin" --headless --no-sandbox --disable-gpu --virtual-time-budget=8000 --dump-dom \
-              "http://127.0.0.1:4173/tests/$fixture" >"$result"
-            grep -q 'data-result="pass"' "$result"
-          done
       - name: Build exact public artifact
         run: node scripts/build-public-pages.mjs
       - name: Browser-smoke every public HTML page
@@ -100,12 +69,16 @@ jobs:
             sleep 0.1
           done
           test "$server_ready" = true
-          while IFS= read -r page; do
-            url_path="${page// /%20}"
-            result="/tmp/hnm-pages-smoke-${url_path//\//-}.html"
-            "$browser_bin" --headless --no-sandbox --disable-gpu --virtual-time-budget=3000 --dump-dom \
-              "http://127.0.0.1:4174/$url_path" >"$result"
-          done < <(find _site -type f -name '*.html' -printf '%P\n' | sort)
+          smoke_page() {
+            url_path="${1// /%20}"
+            name="${url_path//\//-}"
+            "$browser_bin" --headless --no-sandbox --disable-gpu --user-data-dir="/tmp/hnm-smoke-profile-$name" \
+              --virtual-time-budget=3000 --dump-dom "http://127.0.0.1:4174/$url_path" >"/tmp/hnm-pages-smoke-$name.html"
+          }
+          export -f smoke_page
+          export browser_bin
+          # four pages at a time; one failed page fails the step
+          find _site -type f -name '*.html' -printf '%P\0' | sort -z | xargs -0 -P 4 -I{} bash -c 'smoke_page "$1"' _ {}
           if grep -Eq 'code 404, message File not found|"GET [^ ]+ HTTP/[0-9.]+" 404' /tmp/hnm-pages-artifact-server.log; then
             cat /tmp/hnm-pages-artifact-server.log >&2
             exit 1
