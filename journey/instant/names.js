@@ -27,8 +27,8 @@ const share = (a, b) => { const x = Math.min(a[2], b[2]) - Math.max(a[0], b[0]),
 
 /** Facts about each room that do not depend on its name. wet, said and wide are maps by room id: tiled floor, printed name,
  *  clear width in mm. */
-export function factsOf(flat, { wet = new Map(), said = new Map(), wide = new Map() } = {}) {
-  const spot = new Map(flat.rooms.map((q, i) => [q.id, i])), rooms = flat.rooms.map((q) => ({ area: Math.max(0.3, q.area), thick: q.thick || 0, wet: wet.get(q.id), said: said.get(q.id), wide: wide.get(q.id) || 0, light: 0, out: false, broad: 0, next: [], near: [] })), links = [];
+export function factsOf(flat, { wet = new Map(), said = new Map(), wide = new Map(), sure = false } = {}) {
+  const spot = new Map(flat.rooms.map((q, i) => [q.id, i])), rooms = flat.rooms.map((q) => ({ area: Math.max(0.3, q.area), thick: q.thick || 0, wet: wet.get(q.id), said: said.get(q.id), sure, wide: wide.get(q.id) || 0, light: 0, out: false, broad: 0, next: [], near: [] })), links = [];
   flat.rooms.forEach((p, i) => flat.rooms.forEach((q, j) => { if (j > i && p.rects && q.rects && p.rects.some((a) => q.rects.some((b) => share(a, b)))) { rooms[i].near.push(j); rooms[j].near.push(i); } }));
   for (const w of flat.windows) if (spot.has(w.room)) rooms[spot.get(w.room)].light += w.to - w.from;
   for (const o of flat.openings) {
@@ -45,7 +45,7 @@ export function factsOf(flat, { wet = new Map(), said = new Map(), wide = new Ma
 function suits(q, kind, sqm) {
   let s = 1.6 * Math.max(-2.5, fit(kind === 'living' && sqm < 52 ? SMALL_LIVING : SIZE[kind], q.area)) - 0.6;
   const bed = kind === 'main' || kind === 'bedroom', dark = q.light < 350;
-  if (q.said) s += q.said === kind ? 3 : -0.6;
+  if (q.said) s += q.sure ? (q.said === kind ? 9 : -6) : q.said === kind ? 3 : -0.6;   // sure: a sheet with a name in every room
   if (q.wet !== undefined && (q.wet ? LIVED : TILED).includes(kind)) s -= 5;
   if (bed) s += (dark ? -3 : 0.6) + (q.wide && q.wide < 2050 ? -2.5 : 0) - (sqm < 52 ? 0 : Math.min(1, q.broad) * 1.2);
   if (kind === 'living') s += dark ? -2.4 : 0.6;
