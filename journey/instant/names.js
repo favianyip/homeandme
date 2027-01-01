@@ -46,6 +46,8 @@ function suits(q, kind, sqm) {
   let s = 1.6 * Math.max(-2.5, fit(kind === 'living' && sqm < 52 ? SMALL_LIVING : SIZE[kind], q.area)) - 0.6;
   const bed = kind === 'main' || kind === 'bedroom', dark = q.light < 350;
   if (q.said) s += q.sure ? (q.said === kind ? 9 : -6) : q.said === kind ? 3 : -0.6;   // sure: a sheet with a name in every room
+  else if (q.sure && ['living', 'kitchen', 'main', 'bath'].includes(kind)) s -= 3;   // these are always named on such a sheet
+  if (q.sure && !q.said && kind === 'hall' && q.area > 6.5) s -= 4;   // a large room whose name could not be read
   if (q.wet !== undefined && (q.wet ? LIVED : TILED).includes(kind)) s -= 5;
   if (bed) s += (dark ? -3 : 0.6) + (q.wide && q.wide < 2050 ? -2.5 : 0) - (sqm < 52 ? 0 : Math.min(1, q.broad) * 1.2);
   if (kind === 'living') s += dark ? -2.4 : 0.6;

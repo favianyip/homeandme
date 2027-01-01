@@ -12,7 +12,7 @@
 
 import { closeWays, fillHollow, findWays, sheetWalls, swings } from './doorways.js';
 import { factsOf, settle } from './names.js';
-import { addNamedRooms, agreement, joinUnnamed, printedRooms, readSheetDoors, readSheetWindows } from './by-words.js';
+import { addNamedRooms, agreement, joinUnnamed, printedRooms, readSheetDoors, readSheetWindows, splitNamedRooms } from './by-words.js';
 
 export const FORMAT = 'hnm-flat-v1';
 
@@ -127,6 +127,11 @@ export function findPlans(rgba, W, H, { hard = false } = {}) {
     if (covered || (mine.filter((o) => o.sure || size(o) > size(b) * 0.2).length > 1 && !linked(mine, b)) || (mine.some((o) => o.sure) && size(b) < 1.3 * Math.max(...mine.map(size)))) continue; // two plans side by side stay two
     if (only && (!mine.some((o) => o.sure) || size(b) < 1.5 * Math.max(...mine.map(size)) || !linked(mine, b))) continue;
     out = [...out.filter((o) => !mine.includes(o)), b];
+  }
+  // a black and white sheet with one flat: what hangs together by its lines is the plan, a dark lift or chute on it is not
+  if (hard === 'grow' && uncoloured(rgba)) {
+    const all = pieces(grow(g.map((v) => (v < 200 ? 1 : 0)), W, H, 1.5), W, H).list.filter((c) => c && c.n > 9 * (c.x1 - c.x0 + c.y1 - c.y0)).map((c) => ({ x: c.x0, y: c.y0, w: c.x1 - c.x0 + 1, h: c.y1 - c.y0 + 1 })), whole = all.sort((a, b) => size(b) - size(a))[0];
+    if (whole && size(whole) > W * H * 0.1 && !out.some((o) => o.sure && size(o) > size(whole) * 0.35)) return [{ ...whole, score: 1, sure: true }];
   }
   return out.sort((a, b) => b.sure - a.sure || b.score - a.score);
 }
@@ -525,10 +530,13 @@ function dropCaptions(g, W, H) {
   for (let i = 0; i < ink.length; i++) if (off[lab[i]]) g[i] = paper;
 }
 
+/** A sheet drawn in black, grey and white. */
+export function uncoloured(rgba) { let bright = 0; for (let i = 0; i < rgba.length; i += 28) if (Math.max(rgba[i], rgba[i + 1], rgba[i + 2]) - Math.min(rgba[i], rgba[i + 1], rgba[i + 2]) > 24) bright++; return bright < (rgba.length / 28) * 0.02; }
+
 /** Names worth reading by: an uncoloured sheet that writes one in nearly every room. */
 function printed(words, rgba, W, H, sqm) {
   const marks = printedRooms(words, Math.sqrt((sqm * 1.5e6) / (W * H))); if (marks.filter((m) => m.kind !== 'air').length < (sqm < 52 ? 4 : 5)) return [];
-  let bright = 0; for (let i = 0; i < rgba.length; i += 28) if (Math.max(rgba[i], rgba[i + 1], rgba[i + 2]) - Math.min(rgba[i], rgba[i + 1], rgba[i + 2]) > 24) bright++; return bright < rgba.length / 28 * 0.02 ? marks : [];
+  return uncoloured(rgba) ? marks : [];
 }
 
 /** One home = the floors joined by doorways, without going through the outside; keep the largest. */
@@ -587,7 +595,7 @@ export function readPlan(rgba, W, H, { sqm = 90, words = [], trace = null } = {}
       const wall = wallsAt(way, mm), lines = outline(wall, g2, W2, H2, mm, strict, waysAt(way, mm).filter((s) => s.lines > 1 && !s.leaf && s.len * mm < 1000)), r = readOnce(W2, H2, way, sqm, mm, lines, 500);
       const scale = scaleOf(r), settled = r.rooms.length < 2 || Math.abs(scale / mm - 1) < 0.06; tries = [r];
       if (settled || round === 2) {
-        if (!strict && !marks.length) {
+        if (!strict && (!marks.length || way.name === 'solid')) {
           // the scale above may come from a home with rooms missing: read once more when the rooms found now disagree
           let shut = readWays(wall, waysAt(way, mm), W2, H2, way, sqm, mm); const top = shut.reduce((a, b) => (b.score > a.score ? b : a)), real = top.rooms.length > 3 ? scaleOf(top) : mm;
           if (Math.abs(real / mm - 1) > 0.07 && real / mm > 0.5 && real / mm < 1.6) shut = readWays(wallsAt(way, real), waysAt(way, real), W2, H2, way, sqm, real);
@@ -604,7 +612,8 @@ export function readPlan(rgba, W, H, { sqm = 90, words = [], trace = null } = {}
     const cuts = tries.sort((a, b) => b.score - a.score).slice(0, 2); name(cuts.filter((t) => t.score > best.score - 6));
   }
   if (home && marks.length) {
-    const mm = home.mmPerPx; addNamedRooms(home, g2, W2, H2, M, mm, marks); readSheetDoors(home, thinLine(g2, W2, H2), M, mm, marks);
+    const mm = home.mmPerPx; addNamedRooms(home, g2, W2, H2, M, mm, marks); splitNamedRooms(home, marks, mm); if (home.way === 'solid') return home;   // solid walls stop at a doorway: its doors and windows are seen already
+    readSheetDoors(home, thinLine(g2, W2, H2), M, mm, marks);
     readSheetWindows(home, (x, y) => g2[Math.round(y) * W2 + Math.round(x)] < 190, M, mm);
   }
   return home || { ok: false, reason: 'no-rooms' };
@@ -642,7 +651,7 @@ function finish(r, g, M, words, marks, rgba, W0, H0) {
   readFrontDoor(flat, r, g, M, mm);
   readWindows(flat, r, g, M, mm);
   if (!flat.rooms.length) return null;
-  const wet = tiledFloors(flat, colour, M, mm);
+  const wet = marks.length ? new Map() : tiledFloors(flat, colour, M, mm);
   if (!wet.size && !marks.length) splitByFloor(flat, colour, M, mm);
   readThickness(flat, r, M, mm);
   nameRooms(flat, words, mm, wet, marks);

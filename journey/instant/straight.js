@@ -41,7 +41,7 @@ export function cornersOf(gray, W, H, most = 12) {
   // edges only: a large dark patch says nothing about direction
   for (let y = 2; y < h - 2; y++) for (let x = 2; x < w - 2; x++) { const at = (a, b) => gray[Math.min(H - 1, Math.round(b / k)) * W + Math.min(W - 1, Math.round(a / k))], v = at(x, y); if (v < 150 && (at(x - 2, y) > v + 50 || at(x + 2, y) > v + 50 || at(x, y - 2) > v + 50 || at(x, y + 2) > v + 50)) spots.push([x - w / 2, y - h / 2]); }
   if (spots.length < 300) return null; const span = Math.ceil(Math.max(w, h) * 1.6), whole = [lean(spots, true, most, span), lean(spots, false, most, span)];
-  const half = (test, level, mid) => { const some = spots.filter(test); return some.length < spots.length * 0.25 ? mid : lean(some.map(([x, y]) => [x - (level ? y * 0 : 0), y]), level, most, span); };
+  const half = (test, level, mid) => { const some = spots.filter(test); return some.length < spots.length * 0.25 ? mid : lean(some, level, most, span); };
   let top = half(([, y]) => y < 0, true, whole[0]), low = half(([, y]) => y >= 0, true, whole[0]), left = half(([x]) => x < 0, false, whole[1]), right = half(([x]) => x >= 0, false, whole[1]); const deg = 180 / Math.PI;
   // on a flat scan everything leans the same way; small differences are noise
   if (Math.abs(top - low) * deg < 0.5 && Math.abs(left - right) * deg < 0.5) { const turn = Math.abs(whole[0] - whole[1]) * deg < 0.4 ? (whole[0] + whole[1]) / 2 : null; top = low = turn ?? whole[0]; left = right = turn ?? whole[1]; }
@@ -64,9 +64,18 @@ export function pull(rgba, W, H, corners) {
   return out;
 }
 
+/** The table around the sheet, or the black edge of a scan: dark all the way to the border of the picture. It becomes white. */
+export function wipeTable(rgba, W, H) {
+  const seen = new Uint8Array(W * H), line = [], edge = Math.max(3, Math.round(Math.max(W, H) * 0.004)), add = (i) => { if (!seen[i] && Math.min(rgba[i * 4], rgba[i * 4 + 1], rgba[i * 4 + 2]) < 226) { seen[i] = 1; line.push(i); } };
+  for (let x = 0; x < W; x++) { add(x); add((H - 1) * W + x); } for (let y = 0; y < H; y++) { add(y * W); add(y * W + W - 1); }
+  for (let n = 0; n < line.length; n++) { const i = line[n], x = i % W; if (x) add(i - 1); if (x < W - 1) add(i + 1); if (i >= W) add(i - W); if (i < W * (H - 1)) add(i + W); }
+  if (line.length < W * H * 0.02) return;   // a line that runs off the sheet is part of the plan
+  for (const i of line) { const x = i % W, y = (i - x) / W; for (const [a, b] of [[0, 0], [-edge, 0], [edge, 0], [0, -edge], [0, edge]]) { const p = x + a, q = y + b; if (p >= 0 && q >= 0 && p < W && q < H) rgba.fill(255, (q * W + p) * 4, (q * W + p) * 4 + 4); } }
+}
+
 /** The whole treatment: new pixels, or null when the picture is fine as it is. */
 export function straighten(rgba, W, H) {
-  let pic = uneven(rgba, W, H) > 0.12 ? flatten(rgba, W, H) : null; const now = pic || rgba, gray = new Uint8Array(W * H);
+  let pic = uneven(rgba, W, H) > 0.12 ? flatten(rgba, W, H) : null; if (pic) wipeTable(pic, W, H); const now = pic || rgba, gray = new Uint8Array(W * H);
   for (let i = 0; i < gray.length; i++) gray[i] = (now[i * 4] * 77 + now[i * 4 + 1] * 151 + now[i * 4 + 2] * 28) >> 8;
   const corners = cornersOf(gray, W, H); if (corners) pic = pull(now, W, H, corners);
   return pic;

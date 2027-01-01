@@ -29,10 +29,10 @@
 
   <div class="form-card">
     <label class="dropzone" id="dz">
-      <input type="file" id="plan" accept="application/pdf,.pdf" aria-label="Upload your floor plan">
+      <input type="file" id="plan" accept="application/pdf,.pdf,image/png,image/jpeg,image/webp" aria-label="Upload your floor plan">
       <span class="dz-mark" aria-hidden="true">+</span>
       <span class="dz-title" id="dzTitle">Upload your floor plan</span>
-      <span class="dz-note" id="dzNote">The PDF floor plan, up to 10 MB.</span>
+      <span class="dz-note" id="dzNote">PDF, or a clear photo of the whole plan.</span>
     </label>
     <p class="field-err" id="planErr" role="alert" hidden></p>
     <div class="field" id="unitField">
@@ -41,7 +41,7 @@
       <p class="field-err" id="unitErr" role="alert" hidden></p>
     </div>
     <p class="truth" id="instantHint">Want to see something first? <a href="instant.html">Walk through an instant 3D design of your flat</a>, made on your device in under a minute.</p>
-    <p class="truth" id="planHint">For HDB flats, for now. Use the PDF floor plan of your flat from HDB.</p>
+    <p class="truth" id="planHint">For HDB flats, for now. The PDF floor plan from HDB works best.</p>
 
     <div class="fields">
       <div class="field">
@@ -109,7 +109,7 @@
     HNM_FLOW.patch({ planName: f.name, planSaved: false });
     planFile = f;
     if (LIVE) {
-      show('planErr', HNM_SEND.planProblem(f));
+      show('planErr', HNM_SEND.pickProblem(f));
       HNM_FLOW.savePlan(f).then(function (ok) { HNM_FLOW.patch({ planSaved: !!ok }); });
     }
     var img = document.getElementById('dzPreview');
@@ -124,7 +124,7 @@
   document.getElementById('go').addEventListener('click', function (e) {
     if (LIVE) {
       var st = HNM_FLOW.load();
-      var pErr = !PLAN ? '' : (planFile ? HNM_SEND.planProblem(planFile) : (st.planName ? '' : HNM_SEND.planProblem(null)));
+      var pErr = !PLAN ? '' : (planFile ? HNM_SEND.pickProblem(planFile) : (st.planName ? '' : HNM_SEND.pickProblem(null)));
       var nErr = HNM_SEND.nameProblem(document.getElementById('name').value);
       var wErr = HNM_SEND.phoneProblem(document.getElementById('wa').value);
       var eErr = HNM_SEND.emailProblem(document.getElementById('email').value);

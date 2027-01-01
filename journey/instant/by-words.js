@@ -1,7 +1,8 @@
 // Home & Me instant design: reads a plan by the names printed on it. An official HDB sheet writes a name in every room, so each
 // name is one room. Walls on such a sheet are thin double lines that run on through doorways, so the doors are found by their swing.
+import { addRoom } from './edit.js';
 import { growRoom } from './grow.js';
-import { edgesOf, roomAt } from './read-plan.js';
+import { applySplit, cutsOf, edgesOf, roomAt, splitRects } from './read-plan.js';
 
 const KINDS = [['air', /^ACCESS|AIR.?CON|^LEDGE|CHUTE|REFUSE|CORRIDOR|^LIFT|^VOID/i], ['main', /MAIN|MASTER/i], ['shelter', /SHELTER|HOUSE-?\s*HOLD|^HS$/i], ['bath', /BATH|W\.?C\b|TOILET/i], ['yard', /YARD|UTILITY/i], ['kitchen', /KITCHEN/i], ['living', /LIVING/i], ['dining', /DINING/i], ['study', /STUDY/i], ['balcony', /BALCONY/i], ['store', /STORE/i], ['bedroom', /BED/i]];
 const kindOf = (t) => (KINDS.find(([, re]) => re.test(t)) || [])[0];
@@ -16,9 +17,9 @@ export function printedRooms(words, mm) {
     const m = marks.filter((o) => !o.said.includes(w.t) && (SAME[o.kind + '-' + w.kind] || SAME[w.kind + '-' + o.kind]) && Math.abs(o.x - w.x) * mm < (air(o) ? 2600 : 1300) && Math.abs(o.y - w.y) * mm < 560).sort((p, q) => far(p) - far(q))[0];
     if (!m) { marks.push({ ...w }); continue; } if (!SAME[m.kind + '-' + w.kind]) m.kind = w.kind; m.x = (m.x * m.n + w.x) / (m.n + 1); m.y = (m.y * m.n + w.y) / (m.n + 1); m.n++; m.said.push(w.t);
   }
-  // dining alone is the living room, unless another living room is printed
-  for (const m of marks) if (m.kind === 'dining') m.kind = 'living';
-  return marks;
+  // dining on its own: part of the living room, unless that is printed elsewhere. Older flats have KITCHEN / DINING in one room
+  const has = (kind) => marks.some((m) => m.kind === kind), alone = has('living') ? (has('kitchen') ? '' : 'kitchen') : 'living'; for (const m of marks) if (m.kind === 'dining') m.kind = alone;
+  return marks.filter((m) => m.kind);
 }
 
 /** How well a finished reading agrees with the printed names: +1 for a room with its own name, -1 for a name without a room of its own. */
@@ -70,20 +71,32 @@ export function readSheetDoors(flat, drawn, M, mm, marks) {
   }
   doors.sort((a, b) => b.sure - a.sure); const kindAt = (q) => marks.filter((m) => q.rects.some((c) => m.x * mm > c[0] && m.x * mm < c[2] && m.y * mm > c[1] && m.y * mm < c[3])).map((m) => m.kind), near = (d) => flat.openings.some((o) => o.dir === d.dir && Math.abs(o.at - d.at) < 450 && Math.min(o.to, d.to) - Math.max(o.from, d.from) > 100);
   const add = (d, a, b) => flat.openings.push({ a, b, dir: d.dir, at: Math.round(d.at), from: Math.round(d.from), to: Math.round(d.to) });
-  // a way to nowhere is a way into the room behind it, or no way at all: the swing below finds the main door
+  const usual = flat.openings.filter((o) => (o.a === 'out' || o.b === 'out') && ['living', 'hall'].includes((flat.rooms.find((q) => q.id === o.a || q.id === o.b) || {}).kind)).map((o) => ({ ...o }))[0];
+  // a way to nowhere is a way into the room behind it, or no way at all: the swing below finds the main door, and only without one the first look counts
   for (const o of flat.openings) if (o.a === 'out' || o.b === 'out') { const own = o.a === 'out' ? o.b : o.a, next = [-1, 1].map((s) => beyond(o.dir, o.at, (o.from + o.to) / 2, s, own)).find(Boolean); o.a = own; o.b = next ? next.id : ''; }
   flat.openings = flat.openings.filter((o) => o.b);
-  const rank = (d) => { const k = kindAt(d.room), wide = d.to - d.from, hall = marks.filter((m) => m.kind === 'air').some((m) => { const a = d.dir === 'x' ? m.y * mm : m.x * mm, b = d.dir === 'x' ? m.x * mm : m.y * mm; return Math.abs(a - d.at) < 2200 && b > d.from - 3500 && b < d.to + 3500; }); return d.sure * 0.2 + (k.includes('living') ? 3 : k.includes('balcony') ? 2 : k.length ? k.includes('kitchen') ? -1 : -5 : 1) + (wide > 780 ? 1 : wide < 700 ? -2 : 0) + (hall ? 1.5 : 0); };
-  const way = doors.filter((d) => !d.other && rank(d) > 2).sort((a, b) => rank(b) - rank(a))[0]; if (way) add(way, 'out', way.room.id);
+  const rank = (d) => { const k = kindAt(d.room), wide = d.to - d.from, hall = marks.filter((m) => m.kind === 'air').some((m) => { const a = d.dir === 'x' ? m.y * mm : m.x * mm, b = d.dir === 'x' ? m.x * mm : m.y * mm; return Math.abs(a - d.at) < 2200 && b > d.from - 3500 && b < d.to + 3500; }); return d.sure * 0.2 + (k.includes('living') ? 3 : k.includes('balcony') ? 2 : k.length ? -5 : 1) + (wide > 780 ? 1 : wide < 700 ? -2 : 0) + (hall ? 1.5 : 0); };
+  const way = doors.filter((d) => !d.other && rank(d) > 2).sort((a, b) => rank(b) - rank(a))[0]; if (way) add(way, 'out', way.room.id); else if (usual) flat.openings.push(usual);
   for (const d of doors) if (d.other && !near(d) && !(d.of.twin && (d.of.twin === way?.of || d.of.twin.lines < d.of.lines))) add(d, d.room.id, d.other.id);
+}
+
+/** Two different names in one room: it is divided at its narrowest place between them, where the door between the two was missed. */
+export function splitNamedRooms(flat, marks, mm) {
+  const holds = (rects, m) => rects.some((r) => m.x * mm > r[0] && m.x * mm < r[2] && m.y * mm > r[1] && m.y * mm < r[3]), list = marks.filter((m) => m.kind !== 'air');
+  for (const room of [...flat.rooms]) for (const m of list) {
+    const odd = list.find((o) => o.kind !== m.kind && holds(room.rects, o)); if (room.kind !== m.kind || !odd || !holds(room.rects, m)) continue; let best = null;
+    for (const cut of cutsOf(room.rects)) { const parts = cut.to - cut.from < 1600 && (!best || cut.to - cut.from < best.cut.to - best.cut.from) && splitRects(room.rects, cut); if (parts && parts.some((p) => holds(p, m) && !holds(p, odd)) && parts.some((p) => holds(p, odd) && !holds(p, m))) best = { cut, parts }; }
+    if (best) { const fresh = applySplit(flat, room, best.parts, best.cut); for (const q of [room, fresh]) q.kind = holds(q.rects, m) ? m.kind : odd.kind; }
+  }
 }
 
 /** A name on the sheet without a room: the space around the name becomes that room. */
 export function addNamedRooms(flat, gray, W, H, M, mm, marks) {
-  const dark = (x, y) => { const i = Math.round(x / mm + M), j = Math.round(y / mm + M); return i >= 0 && j >= 0 && i < W && j < H && gray[j * W + i] < 170; };
+  const dark = (most) => (x, y) => { const i = Math.round(x / mm + M), j = Math.round(y / mm + M); return i >= 0 && j >= 0 && i < W && j < H && gray[j * W + i] < most; };
   for (const m of marks) if (m.kind !== 'air' && !roomAt(flat, m.x * mm, m.y * mm)) {
-    const box = growRoom(flat, dark, m.x * mm, m.y * mm, mm, [(W - 2 * M) * mm, (H - 2 * M) * mm]); if (!box) continue;
-    flat.rooms.push({ id: 'r' + (Math.max(0, ...flat.rooms.map((q) => +q.id.slice(1))) + 1), kind: m.kind, area: +((box[2] - box[0]) * (box[3] - box[1]) / 1e6).toFixed(2), rects: [box] });
+    const box = [170, 205].reduce((got, most) => got || growRoom(flat, dark(most), m.x * mm, m.y * mm, mm, [(W - 2 * M) * mm, (H - 2 * M) * mm]), null);   // lines are paler on a photo
+    if (!box) continue;
+    addRoom(flat, box, m.kind);
   }
 }
 

@@ -11,7 +11,7 @@ window.HNM_SEND = (function () {
   var CONSENT_VERSION = '2026-08-22';
   var WHATSAPP = '6588376196';
   var PLAN_TYPES = ['application/pdf'];        // the PDF floor plan from HDB (the service checks the file itself)
-  var PLAN_MAX_BYTES = 10 * 1024 * 1024;
+  var PLAN_MAX_BYTES = 10 * 1024 * 1024, PICK_MAX_BYTES = 60e6;
 
   function two(n) { return (n < 10 ? '0' : '') + n; }
   // HNM-YYMMDD- and 8 random capitals or digits: one floor plan is kept per reference, so two customers on one day
@@ -34,6 +34,12 @@ window.HNM_SEND = (function () {
     }
     if (file.size > PLAN_MAX_BYTES) return 'That file is over 10 MB. Use the PDF floor plan from HDB.';
     return '';
+  }
+  // The file as the customer has it: also a photo or a large brochure. The rooms step turns it into a PDF that can be sent.
+  function pickProblem(file) {
+    if (!file) return 'Add your floor plan to continue.';
+    if (!/^image\/(png|jpeg|webp)$/.test(file.type) && !/\.pdf$/i.test(String(file.name || '')) && PLAN_TYPES.indexOf(file.type) === -1) return 'That file cannot be read. Use a PDF or a photo (JPG or PNG) of your floor plan.';
+    return file.size > PICK_MAX_BYTES ? 'That file is over 60 MB. Use a smaller copy of your floor plan.' : '';
   }
   // The unit number of the flat as printed on a plan that shows several flats (a sales brochure), e.g. 710.
   // Optional; letters, digits and one dash, at most 8, an optional # in front.
@@ -135,7 +141,7 @@ window.HNM_SEND = (function () {
 
   return {
     send: send, newRef: newRef, whatsappLink: whatsappLink, WHATSAPP: WHATSAPP,
-    planProblem: planProblem, unitProblem: unitProblem, unitToken: unitToken, nameProblem: nameProblem, phoneProblem: phoneProblem, emailProblem: emailProblem,
+    planProblem: planProblem, pickProblem: pickProblem, unitProblem: unitProblem, unitToken: unitToken, nameProblem: nameProblem, phoneProblem: phoneProblem, emailProblem: emailProblem,
     LEAD_ENDPOINT: LEAD_ENDPOINT, PLAN_ENDPOINT: PLAN_ENDPOINT, CONSENT_VERSION: CONSENT_VERSION
   };
 })();

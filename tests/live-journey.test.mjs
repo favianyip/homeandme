@@ -214,9 +214,9 @@ test('floor plan upload sits behind one switch, closed in this release, and swit
   assert.match(read('index.html'), /Upload your HDB floor plan/);
   assert.match(read('ContactUs.dc.html'), /Start with your floor plan/);
   assert.doesNotMatch(read('index.html'), /Floor plan upload opens soon|upload opens soon/);
-  assert.match(read('journey/upload.html'), /accept="application\/pdf,\.pdf"/);
-  assert.match(read('journey/upload.html'), /Use the PDF floor plan of your flat from HDB\./);
-  assert.doesNotMatch(read('journey/upload.html'), /a JPG|a PNG|photo or scan/);
+  assert.match(read('journey/upload.html'), /accept="application\/pdf,\.pdf,image\/png,image\/jpeg,image\/webp"/, 'a photo may be picked: the rooms step makes it a PDF');
+  assert.match(read('journey/upload.html'), /The PDF floor plan from HDB works best\./);
+  assert.match(read('journey/upload.html'), /PDF, or a clear photo of the whole plan\./);
   // with no file, Send makes ONE request (the enquiry) and none to the floor plan address
   const urls = [];
   const sandbox = {

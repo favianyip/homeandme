@@ -51,3 +51,38 @@ export function resize(flat, sqm) {
   const k = Math.sqrt(sqm / flat.sqm), n = (v) => Math.round(v * k); for (const r of flat.rooms) { r.rects = r.rects.map((q) => q.map(n)); r.area = +(r.area * k * k).toFixed(2); } for (const o of [...flat.openings, ...flat.windows]) { o.at = n(o.at); o.from = n(o.from); o.to = n(o.to); delete o.gap; if (o.side) o.side = o.side.map(n); }
   flat.mmPerPx *= k; flat.sqm = sqm; return flat;
 }
+
+const inside = (r, x, y) => r.rects.some((q) => x > q[0] && x < q[2] && y > q[1] && y < q[3]), OUT = (o) => o.a === 'out' || o.b === 'out';
+
+/** What the flat still needs before it can be built: 'living', 'kitchen', 'bath', 'bedroom', 'door', or '' when it is complete. */
+export function missing(flat) {
+  const has = (...kinds) => flat.rooms.some((r) => kinds.includes(r.kind)); if (!has('living')) return 'living'; if (!has('kitchen')) return 'kitchen'; if (!has('bath')) return 'bath'; if (!has('main', 'bedroom')) return 'bedroom'; return flat.openings.some(OUT) ? '' : 'door';
+}
+
+/** The main door, put in the outer wall nearest to this spot. false when there is no outer wall near it. */
+export function setMainDoor(flat, x, y, width = 950) {
+  let best = null; for (const r of flat.rooms) for (const e of edgesOf(r.rects)) {
+    if (e.to - e.from < 800) continue; const across = e.dir === 'x' ? y : x, along = e.dir === 'x' ? x : y, half = Math.min(width, e.to - e.from - 100) / 2, mid = Math.min(e.to - half - 50, Math.max(e.from + half + 50, along)), far = Math.hypot(across - e.at, along - mid);
+    if (far > 1200 || (best && far >= best.far) || [150, 350].some((k) => flat.rooms.some((q) => q !== r && (e.dir === 'x' ? inside(q, mid, e.at + e.out * k) : inside(q, e.at + e.out * k, mid))))) continue; best = { far, a: 'out', b: r.id, dir: e.dir, at: e.at, from: Math.round(mid - half), to: Math.round(mid + half) };
+  }
+  if (!best) return false; const { far, ...door } = best; flat.openings = flat.openings.filter((o) => !OUT(o)); flat.openings.push(door);
+  flat.windows = flat.windows.filter((w) => w.room !== door.b || w.dir !== door.dir || Math.abs(w.at - door.at) > 300 || Math.min(w.to, door.to) - Math.max(w.from, door.from) < 50); return true;
+}
+
+/** Every room needs a way in. A room without one gets a door to the neighbour it most likely belongs to. */
+const WAY = { bath: ['main', 'hall', 'kitchen', 'living', 'yard', 'bedroom'], yard: ['kitchen', 'living', 'hall'], kitchen: ['living', 'hall'], balcony: ['living', 'main'] }, MOSTLY = ['hall', 'living', 'kitchen', 'main', 'bedroom', 'yard'];
+export function linkRooms(flat) {
+  for (let n = 0; n < flat.rooms.length; n++) {
+    const door = flat.openings.find(OUT), met = new Set([door ? other(door, 'out') : (flat.rooms.find((r) => r.kind === 'living') || flat.rooms[0]).id]); for (let size = 0; size < met.size;) { size = met.size; for (const o of flat.openings) if (!OUT(o) && met.has(o.a) !== met.has(o.b)) { met.add(o.a); met.add(o.b); } }
+    let best = null; for (const r of flat.rooms) if (!met.has(r.id)) for (const q of flat.rooms) if (met.has(q.id)) for (const b of between(r, q)) {
+      const dir = b[2] - b[0] > b[3] - b[1] ? 'x' : 'y', from = dir === 'x' ? b[0] : b[1], to = dir === 'x' ? b[2] : b[3], i = (WAY[r.kind] || MOSTLY).indexOf(q.kind), s = (i < 0 ? 9 : i) + (to - from < 900 ? 4 : 0); if (!best || s < best.s) best = { s, a: q.id, b: r.id, dir, at: Math.round(dir === 'x' ? (b[1] + b[3]) / 2 : (b[0] + b[2]) / 2), from, to };
+    }
+    if (!best) return flat; const { s, ...way } = best, half = Math.min(way.to - way.from - 100, 850) / 2, mid = (way.from + way.to) / 2; flat.openings.push({ ...way, from: Math.round(mid - half), to: Math.round(mid + half) });
+  }
+  return flat;
+}
+
+/** A room the reader missed: box is its floor in mm. Gives the new room. */
+export function addRoom(flat, box, kind) {
+  const room = { id: 'r' + (Math.max(0, ...flat.rooms.map((r) => +r.id.slice(1) || 0)) + 1), kind, area: +(((box[2] - box[0]) * (box[3] - box[1])) / 1e6).toFixed(2), rects: [box] }; flat.rooms.push(room); return room;
+}

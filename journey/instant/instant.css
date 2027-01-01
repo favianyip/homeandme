@@ -16,11 +16,13 @@
 .trace { position: relative; background: #fff; }
 .trace canvas { opacity: 0.55; }
 .trace svg { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: manipulation; }
+.trace.is-tap svg { cursor: crosshair; }
 .trace.is-cut svg { touch-action: none; cursor: crosshair; }
 .trace [data-room] { cursor: pointer; fill-opacity: 0.55; outline: none; }
 .trace [data-room]:hover, .trace [data-room]:focus-visible { fill-opacity: 0.8; }
 .trace [data-room][aria-pressed="true"] { fill-opacity: 0.85; stroke: var(--color-ink); }
 .trace text { font: 500 1px/1 var(--font-body); fill: var(--color-ink); text-anchor: middle; pointer-events: none; }
+.need { margin-top: var(--space-md); font-weight: 700; }
 .fix { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-sm) var(--space-lg); margin-top: var(--space-md); }
 .fix .field { flex: 1 1 14rem; }
 .fix__more { display: flex; flex-wrap: wrap; gap: 0 var(--space-lg); }
@@ -28,7 +30,7 @@
 .size-field { max-width: 15rem; margin-top: var(--space-lg); }
 .linkbtn[aria-pressed="true"] { font-weight: 700; }
 .truth .linkbtn { min-height: 32px; }
-.truth .linkbtn + .linkbtn { margin-left: var(--space-md); }
+.truth .linkbtn:not([hidden]) + .linkbtn { margin-left: var(--space-md); }
 
 /* the design: picture first, choices beside or under it */
 .jmain:has([data-stage="design"]:not([hidden])) { padding: 0; }
