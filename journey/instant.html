@@ -46,7 +46,7 @@
         <input type="file" id="file" accept="application/pdf,.pdf,image/png,image/jpeg,image/webp" aria-label="Add your floor plan">
         <span class="dz-mark" aria-hidden="true">+</span>
         <span class="dz-title">Add your floor plan</span>
-        <span class="dz-note">PDF, JPG or PNG. A clear, straight plan works best.</span>
+        <span class="dz-note">PDF, or a clear photo of the whole plan taken from straight above.</span>
       </label>
       <p class="field-err" id="startErr" role="alert" hidden></p>
       <p class="truth">Your plan is read on this device. It is not uploaded.</p>
@@ -72,7 +72,7 @@
   <section class="container wide jsplit" data-stage="rooms" hidden>
     <div class="jhead">
       <h1 tabindex="-1">Are these your rooms?</h1>
-      <p class="lead" id="roomsLead">We coloured in what we read from your plan. If a room is wrong, tap it to fix it.</p>
+      <p class="lead" id="roomsLead">We coloured in what we read from your plan. The red line is your main door. If a room is wrong, tap it to fix it.</p>
       <div class="field size-field"><label for="sqm">Floor area in square metres</label><input type="number" id="sqm" inputmode="numeric" min="25" max="250"></div>
     </div>
     <div class="form-card">
@@ -81,7 +81,11 @@
         <div class="field"><label for="kind">This room is</label><select id="kind"></select></div>
         <div class="fix__more"><button type="button" class="textlink" id="join">Join to next room</button><button type="button" class="textlink" id="drop1">Not part of my flat</button></div>
       </div>
-      <p class="truth" id="fixHint"><button type="button" class="linkbtn" id="cut" aria-pressed="false">Divide a room</button> <span id="cutNote">if two rooms were read as one.</span></p>
+      <p class="need" id="need" role="alert" hidden></p>
+      <div class="need" id="doorAsk" role="alert" hidden>Is every room name right, and is the red line at your main door? <div class="fix__more"><button type="button" class="btn btn--fill" id="doorYes">Yes, all right</button><button type="button" class="textlink" id="doorNo">Move the main door</button><button type="button" class="textlink" id="nameNo">Correct a room</button></div></div>
+      <p class="truth"><button type="button" class="linkbtn" id="door" aria-pressed="false">Mark the main door</button> <span id="doorNote"></span></p>
+      <p class="truth"><button type="button" class="linkbtn" id="add" aria-pressed="false">Add a room</button> <span id="addNote"></span></p>
+      <p class="truth"><button type="button" class="linkbtn" id="cut" aria-pressed="false">Divide a room</button> <span id="cutNote"></span></p>
       <p class="truth"><button type="button" class="linkbtn" id="undo" hidden>Undo</button> <button type="button" class="linkbtn" id="repick">Read a different part of the page</button></p>
     </div>
     <div class="jbar"><button type="button" class="textlink" data-restart>Use another file</button><button type="button" class="btn btn--fill grow" id="build">Show my design</button></div>

@@ -1,0 +1,260 @@
+// Home & Me instant design: reads a plan by the names printed on it. An official HDB sheet writes a name in every room, so each
+// name is one room. Walls on such a sheet are thin double lines that run on through doorways, so the doors are found by their swing.
+import { addRoom } from './edit.js';
+import { growRoom } from './grow.js';
+import { applySplit, areaOf, cutsOf, edgesOf, mainPart, roomAt, splitRects } from './read-plan.js';
+
+const KINDS = [['air', /^ACCESS|AIR.?CON|^LEDGE|CHUTE|REFUSE|CORRIDOR|^LIFT|^VOID/i], ['main', /MAIN|MASTER/i], ['shelter', /SHELTER|HOUSE-?\s*HOLD|^HS$/i], ['bath', /BATH|W\.?C\b|TOILET/i], ['yard', /YARD|UTILITY/i], ['kitchen', /KITCHEN/i], ['living', /LIVING/i], ['dining', /DINING/i], ['study', /STUDY/i], ['balcony', /BALCONY/i], ['store', /STORE/i], ['bedroom', /BED/i]];
+const kindOf = (t) => (KINDS.find(([, re]) => re.test(t)) || [])[0];
+/** Words that stand together name one room: MAIN + BEDROOM, BATH / WC, KITCHEN / DINING, ACCESS BALCONY. The first of a pair wins. */
+const SAME = { 'main-bedroom': 1, 'bath-bath': 1, 'kitchen-dining': 1, 'living-dining': 1, 'air-balcony': 1, 'air-air': 1, 'kitchen-yard': 1, 'shelter-shelter': 1, 'living-living': 1, 'main-main': 1 };
+
+/** Printed room names: { kind, x, y } in pixels. mm: millimetres per pixel. */
+export function printedRooms(words, mm, study = false) {
+  const marks = []; const all = words.map((w) => ({ t: w.t, kind: kindOf(w.t), x: w.x, y: w.y, n: 1, said: [w.t] })).filter((w) => w.kind && (study || w.kind !== 'study'));
+  for (const w of all) {
+    const far = (o) => Math.hypot(o.x - w.x, o.y - w.y) * mm, air = (o) => o.kind === 'air' || w.kind === 'air'; if (marks.some((o) => o.said.includes(w.t) && far(o) < 400)) continue;
+    const m = marks.filter((o) => !o.said.includes(w.t) && (SAME[o.kind + '-' + w.kind] || SAME[w.kind + '-' + o.kind]) && Math.abs(o.x - w.x) * mm < (air(o) ? 2600 : 1300) && Math.abs(o.y - w.y) * mm < 560).sort((p, q) => far(p) - far(q))[0];
+    if (!m) { marks.push({ ...w }); continue; } if (!SAME[m.kind + '-' + w.kind]) m.kind = w.kind; m.x = (m.x * m.n + w.x) / (m.n + 1); m.y = (m.y * m.n + w.y) / (m.n + 1); m.n++; m.said.push(w.t);
+  }
+  // dining on its own: part of the living room, unless that is printed elsewhere. Older flats have KITCHEN / DINING in one room
+  const has = (kind) => marks.some((m) => m.kind === kind), alone = has('living') ? (has('kitchen') ? '' : 'kitchen') : 'living'; for (const m of marks) if (m.kind === 'dining') m.kind = alone;
+  return marks.filter((m) => m.kind);
+}
+
+/** How well a finished reading agrees with the printed names: +1 for a room with its own name, -1 for a name without a room of its own. */
+export function agreement(flat, marks, mm) {
+  const met = new Map(); let lost = 0;
+  for (const m of marks) { const x = m.x * mm, y = m.y * mm, room = flat.rooms.find((q) => q.rects.some((r) => x > r[0] - 60 && x < r[2] + 60 && y > r[1] - 60 && y < r[3] + 60)); if (m.kind === 'air') { if (room && !marks.some((o) => o.kind !== 'air' && room.rects.some((r) => o.x * mm > r[0] && o.x * mm < r[2] && o.y * mm > r[1] && o.y * mm < r[3]))) lost++; } else if (!room) lost++; else met.set(room.id, (met.get(room.id) || new Set()).add(m.kind + (m.kind === 'living' ? '' : Math.round(m.x) + ':' + Math.round(m.y)))); }
+  let own = 0; for (const s of met.values()) { own++; lost += s.size - 1; } return own - lost;
+}
+
+/** A part of a room that was cut off: it has no name of its own and is wide open to a room that has one. */
+export function joinUnnamed(r, marks, M) {
+  const own = new Set(), { rooms, count } = r.cut; for (const m of marks) { const l = rooms[Math.round(m.y + M) * r.W + Math.round(m.x + M)]; if (l) own.add(l); }
+  for (const q of r.gaps.filter((g) => g.len * r.mm > 1500 && own.has(g.a) !== own.has(g.b)).sort((a, b) => b.len - a.len)) {
+    const [a, b] = own.has(q.a) ? [q.a, q.b] : [q.b, q.a]; if (!r.ids.has(a) || !r.ids.has(b)) continue;
+    for (let i = 0; i < rooms.length; i++) if (rooms[i] === b) rooms[i] = a; count.set(a, count.get(a) + count.get(b)); count.delete(b); r.ids.delete(b); r.gaps = r.gaps.filter((g) => g !== q).map((g) => ({ ...g, a: g.a === b ? a : g.a, b: g.b === b ? a : g.b })).filter((g) => g.a !== g.b);
+    r.rooms = r.rooms.filter((o) => o.id !== b).map((o) => (o.id === a ? { ...o, area: count.get(a) * r.mm * r.mm } : o));
+  }
+  return r;
+}
+
+/** Doors found by their swing: a quarter circle with its centre on the edge of a room, and the open leaf drawn as a straight line.
+ *  edges: { horiz, at, lo, hi } in pixels. Gives { edge, horiz, at, lo, hi, sure, lines, twin }, best first. */
+function swingDoors(edges, drawn, ink, mm) {
+  const found = [], px = (v) => v / mm, small = px(620), large = px(1060), off = Math.round(px(260)), dots = []; for (let d = 9; d < 84; d += 5) dots.push([Math.cos((d * Math.PI) / 180), Math.sin((d * Math.PI) / 180)]);
+  // the leaf is looked for first, because most places have none
+  const leaf = (e, t, a, side, r) => { let n = 0; for (let k = 0.2; k < 0.95; k += 0.15) for (const w of [0, 1, -1, 2, -2]) if (e.horiz ? drawn(t + w, a + side * r * k) : drawn(a + side * r * k, t + w)) { n++; break; } return n > 3; };
+  for (const e of edges) for (let t = Math.round(e.lo - px(450)); t <= e.hi + px(450); t++) for (let o = -off; o <= off; o++) for (const side of [-1, 1]) if (leaf(e, t, e.at + o, side, small)) for (const turn of [-1, 1]) for (let r = small; r <= large; r++) {
+    const end = t + turn * r, lo = Math.min(t, end), hi = Math.max(t, end); if (lo < e.lo - px(450) || hi > e.hi + px(450) || Math.min(hi, e.hi) - Math.max(lo, e.lo) < r * 0.5) continue; let hit = 0, miss = 0;
+    for (const [c, s] of dots) { const b = t + turn * r * c, a = e.at + o + side * r * s; if (e.horiz ? drawn(b, a) : drawn(a, b)) hit++; else if (++miss > 2) break; }
+    if (miss < 3 && leaf(e, t, e.at + o, side, r)) found.push({ edge: e, horiz: e.horiz, at: e.at, lo, hi, hinge: e.horiz ? [t, e.at + o] : [e.at + o, t], tip: e.horiz ? [end, e.at + o + side * r] : [e.at + o + side * r, end], sure: hit - miss - Math.abs(o) / off * 2 });
+  }
+  const kept = []; for (const f of found.sort((a, b) => b.sure - a.sure)) if (!kept.some((k) => k.horiz === f.horiz && Math.abs(k.at - f.at) < px(600) && Math.min(k.hi, f.hi) - Math.max(k.lo, f.lo) > 0)) kept.push(f);
+  // one swing fits two walls that meet at its hinge: the door is mostly in the one with fewer lines drawn through it, and never in solid wall
+  const lines = (f) => { let n = 0; for (let k = 0.25; k < 0.8; k += 0.1) { let was = false, run = 0; for (let o = -off; o <= off; o++) { const t = f.lo + (f.hi - f.lo) * k, a = f.at + o, now = f.horiz ? drawn(t, a) : drawn(a, t); if (now && !was) n++; was = now; run = (f.horiz ? ink(t, a) : ink(a, t)) ? run + 1 : 0; if (run === Math.round(px(130))) n += 5; } } return n; }, close = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]) < px(260);
+  for (const f of kept) { f.lines = lines(f); f.twin = kept.find((k) => k.horiz !== f.horiz && close(k.hinge, f.hinge) && close(k.tip, f.tip)) || null; }
+  return kept;
+}
+
+/** The room on the other side of a wall. */
+const behind = (flat) => (dir, at, mid, out, not) => { for (let k = 60; k <= 660; k += 60) { const q = dir === 'x' ? roomAt(flat, mid, at + out * k) : roomAt(flat, at + out * k, mid); if (q && q.id !== not) return q; } return null; };
+
+/** Doors on a sheet with printed names: the swing says where each door is, and the main door is the one that leads out of the flat.
+ *  gate: the main door is known already. only: the rooms that still need a door, when the others have theirs. */
+export function readSheetDoors(flat, drawn, ink, M, mm, marks, gate, only) {
+  const front = gate && flat.openings.pop();
+  const p = (v) => v / mm + M, doors = [];
+  const edges = flat.rooms.flatMap((room) => edgesOf(room.rects).map((e) => ({ room, out: e.out, horiz: e.dir === 'x', at: p(e.at), lo: p(e.from), hi: p(e.to) })));
+  const beyond = behind(flat);
+  for (const d of swingDoors(edges, drawn, ink, mm)) {
+    const { room, out } = d.edge, dir = d.horiz ? 'x' : 'y', at = (d.at - M) * mm, from = (d.lo - M) * mm, to = (d.hi - M) * mm; doors.push({ room, other: beyond(dir, at, (from + to) / 2, out, room.id), dir, at, from, to, sure: d.sure, of: d });
+  }
+  doors.sort((a, b) => b.sure - a.sure); const kindAt = (q) => marks.filter((m) => q.rects.some((c) => m.x * mm > c[0] && m.x * mm < c[2] && m.y * mm > c[1] && m.y * mm < c[3])).map((m) => m.kind), near = (d) => flat.openings.some((o) => o.dir === d.dir && Math.abs(o.at - d.at) < 450 && Math.min(o.to, d.to) - Math.max(o.from, d.from) > 100);
+  const add = (d, a, b) => flat.openings.push({ a, b, dir: d.dir, at: Math.round(d.at), from: Math.round(d.from), to: Math.round(d.to), swing: d.sure });
+  const usual = flat.openings.filter((o) => (o.a === 'out' || o.b === 'out') && ['living', 'hall'].includes((flat.rooms.find((q) => q.id === o.a || q.id === o.b) || {}).kind)).map((o) => ({ ...o }))[0];
+  // a way to nowhere is a way into the room behind it, or no way at all: the swing below finds the main door, and only without one the first look counts
+  for (const o of flat.openings) if (o.a === 'out' || o.b === 'out') { const own = o.a === 'out' ? o.b : o.a, next = [-1, 1].map((s) => beyond(o.dir, o.at, (o.from + o.to) / 2, s, own)).find(Boolean); o.a = own; o.b = next ? next.id : ''; }
+  flat.openings = flat.openings.filter((o) => o.b);
+  const rank = (d) => { const k = kindAt(d.room), wide = d.to - d.from, hall = marks.filter((m) => m.kind === 'air').some((m) => { const a = d.dir === 'x' ? m.y * mm : m.x * mm, b = d.dir === 'x' ? m.x * mm : m.y * mm; return Math.abs(a - d.at) < 2200 && b > d.from - 3500 && b < d.to + 3500; }); return d.sure * 0.2 + (k.includes('living') ? 3 : k.includes('balcony') ? 2 : k.length ? -5 : 1) + (wide > 780 ? 1 : wide < 700 ? -2 : 0) + (hall ? 1.5 : 0); };
+  const way = !front && doors.filter((d) => !d.other && rank(d) > 2).sort((a, b) => rank(b) - rank(a))[0]; if (front) flat.openings.push(front); else if (way) add(way, 'out', way.room.id); else if (usual) flat.openings.push(usual);
+  for (const d of doors) if (d.other && !near(d) && (!only || only.includes(d.room) || only.includes(d.other)) && !(d.of.twin && (d.of.twin === way?.of || (d.of.twin.lines < d.of.lines && doors.some((t) => t.of === d.of.twin && t.other))))) add(d, d.room.id, d.other.id);
+}
+
+/** A main door is drawn with its gate: a leaf that swings one way and, across the same gap, a second leaf or two half leaves that swing
+ *  the other way. Words such as UP or DROP may be printed over a swing, and a leaf may lie along a wall, so any ink counts there, but
+ *  half of it must be a thin line.
+ *  Gives { horiz, at, lo, hi, sure } in pixels, best first. */
+function gatedDoors(drawn, ink, W, H, mm) {
+  const px = (v) => Math.round(v / mm), small = px(720), large = px(1080), near = Math.max(2, px(90)), dots = [], seen = [], found = [], line = new Uint8Array(W * H); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (drawn(x, y)) line[y * W + x] = 1;
+  const thin = (x, y) => line[Math.round(y) * W + Math.round(x)] === 1;
+  for (let d = 9; d < 84; d += 5) dots.push([Math.cos((d * Math.PI) / 180), Math.sin((d * Math.PI) / 180)]);
+  for (const horiz of [true, false]) {
+    const at = (look, t, a) => (horiz ? look(t, a) : look(a, t)), leaf = (t, a, side, r, most = 0) => { for (let k = 0.25; k < 0.95; k += 0.15) { const y = a + side * r * k; if (!at(thin, t, y) && !at(thin, t + 1, y) && !at(thin, t - 1, y) && (--most < 0 || (!at(ink, t, y) && !at(ink, t + 1, y) && !at(ink, t - 1, y)))) return false; } return true; };
+    const swing = (t, a, side, turn, r) => { let miss = 0, fine = 0; for (const [c, s] of dots) { const x = t + turn * r * c, y = a + side * r * s; if (at(thin, x, y)) fine++; else if (!at(ink, x, y) && ++miss > 2) return 0; } return fine > dots.length / 2 && leaf(t, a, side, r, 2) ? 1 - miss / dots.length : 0; };
+    for (let a = small; a < (horiz ? H : W) - small; a++) for (let t = small; t < (horiz ? W : H) - small; t++) for (const side of [-1, 1]) if (leaf(t, a, side, small)) for (const turn of [-1, 1]) for (let r = small; r <= large; r++) {
+      const sure = swing(t, a, side, turn, r), same = sure && seen.find((q) => q.horiz === horiz && q.side === side && q.turn === turn && Math.hypot(q.t - t, q.a - a) < px(150) && Math.abs(q.r - r) < px(80)); if (!sure || (same && same.sure >= sure)) continue;
+      if (same) Object.assign(same, { t, a, r, sure }); else seen.push({ horiz, side, turn, t, a, r, sure, swing });
+    }
+  }
+  for (const { horiz, side, turn, t, a, r, sure, swing } of seen) {
+    let best = null; const keep = (s, level) => { if (s && (!best || s > best.s)) best = { s, level }; };
+    for (let o = -near * 2; o <= px(420); o++) for (let d = -near; d <= near; d++) {
+      const level = a - side * o; for (let q = r - near; q <= r + near; q++) keep(swing(t + d, level, -side, turn, q), level);
+      for (let q = (r >> 1) - near; q <= (r >> 1) + near; q++) { const one = swing(t + d, level, -side, turn, q); if (one) for (let e = -near; e <= near; e++) keep(Math.min(one, swing(t + turn * r + e, level, -side, -turn, q)), level); }
+    }
+    if (best) found.push({ horiz, at: (a + best.level) / 2, lo: Math.min(t, t + turn * r), hi: Math.max(t, t + turn * r), sure: sure + best.s });
+  }
+  return found.sort((a, b) => b.sure - a.sure);
+}
+
+/** The main door by its gate. It opens into the living room, a hall or a balcony, and on its other side is no room with a name. Floor
+ *  that ran out through the doorway is taken off the home. Gives true when it was found. */
+export function readGate(flat, drawn, ink, W, H, M, mm, marks) {
+  const named = (rects) => marks.filter((m) => rects.some((c) => m.x * mm > c[0] && m.x * mm < c[2] && m.y * mm > c[1] && m.y * mm < c[3])).map((m) => m.kind), size = (rects) => rects.reduce((n, c) => n + (c[2] - c[0]) * (c[3] - c[1]), 0) / 1e6;
+  let best = null;
+  for (const d of gatedDoors(drawn, ink, W, H, mm).filter((q) => q.sure > 1.9)) {
+    const i = d.horiz ? 1 : 0, at = (d.at - M) * mm, from = (d.lo - M) * mm, to = (d.hi - M) * mm;
+    // the floor on one side of the door: the room there, and the part of it that lies past the line of the door
+    const floor = (s) => { for (let k = 100; k <= 1500; k += 100) { const t = (from + to) / 2, room = d.horiz ? roomAt(flat, t, at + s * k) : roomAt(flat, at + s * k, t); if (room) return { room, rects: clip(room.rects, i, at, s, from, to) }; } return null; };
+    const sides = [floor(-1), floor(1)], names = (q) => (!q ? [] : marks.length ? named(q.rects) : q.room.area > 6 || q.room.kind === 'hall' ? [q.room.kind] : []), home = (q) => { const k = names(q); return !q ? 0 : k.includes('living') ? 3 : k.includes('balcony') ? 2 : k.length || size(q.rects) < 1 ? 0 : 1; }, out = (q) => { const k = names(q); return !q || k.includes('air') || (!k.length && size(q.rects) < 6); };
+    for (const s of [0, 1]) { const worth = home(sides[s]) && out(sides[1 - s]) ? d.sure * 20 + home(sides[s]) * 0.5 + (to - from > 780 ? 2 : 0) : 0; if (worth && (!best || worth > best.worth)) best = { worth, room: sides[s].room, past: sides[1 - s], s: s ? 1 : -1, i, at, from, to, dir: d.horiz ? 'x' : 'y' }; }
+  }
+  if (!best) return false; const { room, past, s, i, at, from, to, dir } = best;
+  if (past && past.room !== room) flat.rooms = flat.rooms.filter((q) => q !== past.room);
+  else if (past) { room.rects = clip(room.rects, i, at, s, from, to); room.area = +size(room.rects).toFixed(2); }
+  const mid = (from + to) / 2, here = (o) => (o.dir === dir ? Math.abs(o.at - at) < 450 && Math.min(o.to, to) - Math.max(o.from, from) > 100 : o.at > from - 200 && o.at < to + 200 && Math.abs((o.from + o.to) / 2 - at) < to - from);
+  flat.openings = flat.openings.filter((o) => o.a !== 'out' && o.b !== 'out' && !here(o) && [o.a, o.b].every((id) => flat.rooms.some((q) => q.id === id))); flat.windows = flat.windows.filter((w) => !here(w) && flat.rooms.some((q) => q.id === w.room));
+  flat.openings.push({ a: 'out', b: room.id, dir, at: Math.round(at), from: Math.round(from), to: Math.round(to) }); return true;
+}
+
+/** The part of a room on one side (s) of a line, as one piece that touches the stretch from - to where there is any. i: 1 for a level line. */
+function clip(rects, i, at, s, from, to) {
+  const parts = rects.map((c) => { const q = c.slice(); if (s > 0) q[i] = Math.max(q[i], Math.round(at)); else q[i + 2] = Math.min(q[i + 2], Math.round(at)); return q; }).filter((q) => q[i + 2] - q[i] > 1);
+  const got = parts.filter((q) => q[1 - i] < to && q[3 - i] > from); for (let n = -1; n !== got.length;) { n = got.length; for (const q of parts) if (!got.includes(q) && got.some((c) => mainPart([c, q]).length > 1)) got.push(q); } return got;
+}
+
+/** Where a wall is drawn between two names in one space: { cut, parts, door }, or null. A wall is ink over most of the width, or a nib at
+ *  both ends of it. */
+function wallBetween(rects, m, odd, ink, M, mm) {
+  let best = null; const box = boxOf(rects), step = Math.max(mm, 20);
+  for (const i of [0, 1]) for (let p = box[i] + 600; p < box[i + 2] - 600; p += mm / 2) {
+    const on = (t) => [0, mm, -mm].some((o) => (i ? ink(t / mm + M, (p + o) / mm + M) : ink((p + o) / mm + M, t / mm + M))), within = (t) => rects.some((r) => (i ? t > r[0] && t < r[2] && p > r[1] && p < r[3] : p > r[0] && p < r[2] && t > r[1] && t < r[3]));
+    let from = null; for (let t = box[1 - i]; t <= box[3 - i] + step; t += step) {
+      if (within(t)) { if (from === null) from = t; continue; } if (from === null) continue; const to = t; let all = 0, dark = 0, run = null, gap = [0, 0]; const line = [];
+      for (let u = from + step / 2; u < to; u += step) { const now = on(u); line.push(now); all++; if (now) { dark++; run = null; } else { run ??= u; if (u - run > gap[1] - gap[0]) gap = [run, u]; } }
+      const nib = Math.ceil(250 / step), ends = [line.slice(1, nib), line.slice(-nib, -1)].every((l) => l.every(Boolean)), much = dark / all;
+      if (to - from > 1000 && (much > 0.62 || (ends && much > 0.3 && gap[1] - gap[0] > (to - from) * 0.4)) && (!best || much > best.much + 0.02)) { const cut = { dir: i ? 'x' : 'y', at: Math.round(p), from: Math.round(from - step), to: Math.round(to) }, parts = splitRects(rects, cut); if (parts && parts.some((q) => holds(q, m, mm) && !holds(q, odd, mm)) && parts.some((q) => holds(q, odd, mm) && !holds(q, m, mm) && (odd.kind !== 'study' || areaOf(q) < 14))) best = { much, cut, parts, door: gap[1] - gap[0] > 600 ? gap : null }; }
+      from = null;
+    }
+  }
+  return best;
+}
+
+const boxOf = (r) => [Math.min(...r.map((q) => q[0])), Math.min(...r.map((q) => q[1])), Math.max(...r.map((q) => q[2])), Math.max(...r.map((q) => q[3]))];
+const holds = (rects, m, mm) => rects.some((r) => m.x * mm > r[0] && m.x * mm < r[2] && m.y * mm > r[1] && m.y * mm < r[3]);
+
+const ONCE = ['living', 'kitchen', 'main', 'shelter'];
+/** Two different names in one room: it is divided at the wall drawn between them, or else at its narrowest place, where the door
+ *  between the two was missed. Two named rooms that are open to each other over their full width are looked at as one. */
+export function splitNamedRooms(flat, marks, mm, ink = () => false, M = 0) {
+  const list = marks.filter((m) => m.kind !== 'air'), divide = (room, m, odd, { cut, parts, door }) => {
+    const fresh = applySplit(flat, room, parts, cut), way = flat.openings[flat.openings.length - 1]; if (door) Object.assign(way, { from: Math.round(door[0]), to: Math.round(door[1]), wide: door[1] - door[0] > 1250 }); for (const q of [room, fresh]) q.kind = holds(q.rects, m, mm) ? m.kind : odd.kind;
+  };
+  for (const o of flat.openings.filter((q) => q.to - q.from > 1800)) {
+    const [a, b] = [o.a, o.b].map((id) => flat.rooms.find((q) => q.id === id)), [m, odd] = [a, b].map((q) => q && list.find((k) => k.kind === q.kind && holds(q.rects, k, mm))); if (!m || !odd || m.kind === odd.kind || ![m, odd].every((k) => ['living', 'kitchen', 'yard', 'balcony'].includes(k.kind))) continue;
+    const i = o.dir === 'x' ? 1 : 0, near = (q) => [q[i], q[i + 2]], gap = a.rects.flatMap((p) => b.rects.map((q) => { const lo = Math.min(near(p)[1], near(q)[1]), hi = Math.max(near(p)[0], near(q)[0]), from = Math.max(p[1 - i], q[1 - i]), to = Math.min(p[3 - i], q[3 - i]); return hi - lo < 500 && hi >= lo && to - from > 900 ? (i ? [from, lo, to, hi] : [lo, from, hi, to]) : null; })).filter(Boolean);
+    const both = [...a.rects, ...b.rects, ...gap.filter((q) => q[2] > q[0] && q[3] > q[1])], found = gap.length && wallBetween(both, m, odd, ink, M, mm); if (!found || Math.abs(found.cut.at - o.at) < 400 || found.cut.dir !== o.dir) continue;
+    a.rects = both; flat.rooms = flat.rooms.filter((q) => q !== b); flat.openings = flat.openings.filter((q) => q !== o).map((q) => ({ ...q, a: q.a === b.id ? a.id : q.a, b: q.b === b.id ? a.id : q.b })); flat.windows.forEach((w) => { if (w.room === b.id) w.room = a.id; }); divide(a, m, odd, found);
+  }
+  for (let go = 0; go < 6; go++) {
+    let done = true; for (const room of [...flat.rooms]) for (const m of list) for (const odd of list) {
+      if (room.kind !== m.kind || odd.kind === m.kind || (ONCE.includes(odd.kind) && flat.rooms.some((q) => q.kind === odd.kind)) || !holds(room.rects, m, mm) || !holds(room.rects, odd, mm)) continue; const wall = wallBetween(room.rects, m, odd, ink, M, mm); let best = wall && wall.much > 0.62 ? wall : null;
+      if (!best) for (const cut of cutsOf(room.rects)) { const parts = cut.to - cut.from < 1600 && (!best || cut.to - cut.from < best.cut.to - best.cut.from) && splitRects(room.rects, cut); if (parts && parts.some((p) => holds(p, m, mm) && !holds(p, odd, mm)) && parts.some((p) => holds(p, odd, mm) && !holds(p, m, mm))) best = { cut, parts }; }
+      if (best ||= wall) { divide(room, m, odd, best); done = false; }
+    }
+    if (done) break;
+  }
+}
+
+/** Floor that stands apart from the home and has no name is not part of it: a wall stub or a bin outside. Nor is a shared corridor. */
+export function dropStray(flat, marks, mm) {
+  const far = (q) => flat.rooms.every((o) => o === q || q.rects.every((r) => o.rects.every((c) => Math.max(c[0] - r[2], r[0] - c[2], c[1] - r[3], r[1] - c[3]) > 500)));
+  const stray = flat.rooms.filter((q) => !marks.some((m) => m.kind !== 'air' && holds(q.rects, m, mm)) && (marks.some((m) => m.kind === 'air' && holds(q.rects, m, mm)) || (q.area < 4 && far(q)))).map((q) => q.id); if (!stray.length) return;
+  flat.rooms = flat.rooms.filter((q) => !stray.includes(q.id)); flat.openings = flat.openings.filter((o) => !stray.includes(o.a) && !stray.includes(o.b)); flat.windows = flat.windows.filter((w) => !stray.includes(w.room));
+}
+
+/** A small room with a bite out of its corner where a door leaf or a basin is drawn: the corner belongs to it, unless it is solid wall. */
+export function fillCorners(flat, ink, M, mm) {
+  for (const room of flat.rooms) {
+    if (!['bath', 'store', 'shelter', 'yard'].includes(room.kind)) continue; const r = room.rects, box = boxOf(r);
+    let all = 0, open = 0, dark = 0; for (let y = box[1] + 20; y < box[3]; y += 40) for (let x = box[0] + 20; x < box[2]; x += 40) { all++; const q = roomAt(flat, x, y); if (q === room) continue; open++; if (q || ink(x / mm + M, y / mm + M)) dark++; }
+    if (open && open < all * 0.1 && dark < open * 0.5) { room.rects = [box]; room.area = +(((box[2] - box[0]) * (box[3] - box[1])) / 1e6).toFixed(2); }
+  }
+}
+
+/** A doorway drawn inside a room: the small floor beyond it belongs to the room it leads to. */
+function pastDoors(flat) {
+  const close = (p, q) => p.some((a) => q.some((b) => Math.max(a[0], b[0]) - Math.min(a[2], b[2]) < 300 && Math.max(a[1], b[1]) - Math.min(a[3], b[3]) < 300 && Math.max(Math.min(a[2], b[2]) - Math.max(a[0], b[0]), Math.min(a[3], b[3]) - Math.max(a[1], b[1])) > 300));
+  for (const o of flat.openings) {
+    const [a, b] = [o.a, o.b].map((id) => flat.rooms.find((q) => q.id === id)), i = o.dir === 'x' ? 0 : 1, mid = (o.from + o.to) / 2; if (!a || !b) continue;
+    for (const [room, next] of [[a, b], [b, a]]) {
+      const r = room.rects.find((q) => q[1 - i] < o.at - 50 && q[3 - i] > o.at + 50 && q[i] < mid && q[i + 2] > mid), parts = r && splitRects(room.rects, { dir: o.dir, at: o.at, from: r[i], to: r[i + 2] }); if (!parts) continue;
+      const [less, rest] = parts.sort((p, q) => areaOf(p) - areaOf(q)); if (areaOf(less) > 2 || areaOf(less) < 0.4 || !close(less, next.rects)) continue;
+      room.rects = rest; room.area = +areaOf(rest).toFixed(2); next.rects = [...next.rects, ...less]; next.area = +areaOf(next.rects).toFixed(2); break;
+    }
+  }
+}
+
+/** One doorway is kept once, and a doorway with the same room on both sides of it is no doorway. */
+export function soundDoors(flat) {
+  pastDoors(flat);
+  const kept = [], within = (o) => { const met = new Set(); for (const k of [0.15, 0.5, 0.85]) for (const d of [-350, -120, 120, 350]) { const t = o.from + (o.to - o.from) * k; met.add(o.dir === 'x' ? roomAt(flat, t, o.at + d) : roomAt(flat, o.at + d, t)); } return met.size === 1 && !met.has(null) && !met.has(undefined); };
+  for (const o of flat.openings) if (!within(o) && !kept.some((k) => k.dir === o.dir && [k.a, k.b].includes(o.a) && [k.a, k.b].includes(o.b) && Math.abs(k.at - o.at) < 300 && Math.min(k.to, o.to) > Math.max(k.from, o.from))) kept.push(o);
+  flat.openings = kept;
+}
+
+/** A bathroom has one door, and never opens into another bathroom that has its own: a second way is a basin or a screen. Of two
+ *  doors seen the surer swing stays. */
+export function oneDoorPerBath(flat) {
+  const bath = (id) => (flat.rooms.find((q) => q.id === id) || {}).kind === 'bath', both = (o) => bath(o.a) && bath(o.b), ways = (room) => flat.openings.filter((o) => o.a === room.id || o.b === room.id);
+  for (const room of flat.rooms) if (bath(room.id) && ways(room).some((o) => !both(o))) { const shut = ways(room).filter(both); flat.openings = flat.openings.filter((o) => !shut.includes(o)); }
+  for (const room of flat.rooms) if (bath(room.id)) {
+    const all = ways(room), best = Math.max(0, ...all.map((o) => o.swing || 0)); if (!best) continue;
+    // a toilet bowl looks a little like a swing: a clear swing beats a gap in the wall, a doubtful one does not
+    const keep = best < 14 && all.some((o) => !o.swing) ? undefined : best; flat.openings = flat.openings.filter((o) => !all.includes(o) || o.swing === keep);
+  }
+  for (const o of flat.openings) delete o.swing;
+}
+
+/** A name on the sheet without a room: the space around the name becomes that room. */
+export function addNamedRooms(flat, gray, W, H, M, mm, marks) {
+  const dark = (most) => (x, y) => { const i = Math.round(x / mm + M), j = Math.round(y / mm + M); return i >= 0 && j >= 0 && i < W && j < H && gray[j * W + i] < most; };
+  for (const m of marks) if (m.kind !== 'air' && !roomAt(flat, m.x * mm, m.y * mm)) {
+    const box = [170, 205].reduce((got, most) => got || growRoom(flat, dark(most), m.x * mm, m.y * mm, mm, [(W - 2 * M) * mm, (H - 2 * M) * mm], m.kind === 'bath' ? 1.7 : 0.9), null);   // lines are paler on a photo
+    if (!box) continue;
+    addRoom(flat, box, m.kind);
+  }
+}
+
+/** Windows on a sheet with printed names: where the outer wall is drawn with a pane between its two lines. A room with no such place
+ *  keeps the windows seen before. */
+export function readSheetWindows(flat, ink, M, mm) {
+  const step = 50, beyond = behind(flat), seen = flat.windows; flat.windows = [];
+  for (const room of flat.rooms) {
+    const found = [], maybe = []; for (const e of edgesOf(room.rects)) {
+      const free = []; let from = null, last = null; const end = () => { if (from !== null && last - from >= 550) found.push({ room: room.id, dir: e.dir, at: e.at, out: e.out, from: Math.round(from), to: Math.round(last) }); from = null; };
+      for (let t = e.from + step; t < e.to; t += step) {
+        let lines = 0, solid = 0, n = 0, was = false; for (let o = -140; o <= 330; o += mm / 2) { const now = e.dir === 'x' ? ink(t / mm + M, (e.at + e.out * o) / mm + M) : ink((e.at + e.out * o) / mm + M, t / mm + M); if (now && !was) lines++; was = now; n++; if (now) solid++; }
+        const open = solid < n * 0.5 && !beyond(e.dir, e.at, t, e.out, room.id) && !flat.openings.some((o) => o.dir === e.dir && Math.abs(o.at - e.at) < 450 && t > o.from - 100 && t < o.to + 100), pane = open && lines > 2; free.push(open && lines ? solid / n : -9);
+        if (pane) { if (from === null) from = t; last = t; } else if (from !== null && t - last > 200) end();
+      }
+      end();
+      for (let i = 0; i + 24 <= free.length; i++) maybe.push({ ink: free.slice(i, i + 24).reduce((a, b) => a + b, 0), room: room.id, dir: e.dir, at: e.at, out: e.out, from: Math.round(e.from + (i + 1) * step), to: Math.round(e.from + (i + 24) * step) });
+    }
+    // a living room or a bedroom always has one: on a small picture its thin lines run together, and it is the darkest part of the wall
+    if (!found.length && ['living', 'main', 'bedroom'].includes(room.kind)) { const { ink: dark, ...best } = maybe.sort((a, b) => b.ink - a.ink)[0] || { ink: -1 }; if (dark > 0) found.push(best); }
+    flat.windows.push(...(found.length ? found : seen.filter((w) => w.room === room.id)));
+  }
+}

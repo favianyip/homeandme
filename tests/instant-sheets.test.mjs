@@ -1,0 +1,105 @@
+// 1 Jan 2027: black and white sheets read by their printed names, photos of a plan, and the corrections a customer can make.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import vm from 'node:vm';
+
+import { printedArea } from '../journey/instant/area.js';
+import { printedRooms, soundDoors, splitNamedRooms } from '../journey/instant/by-words.js';
+import { addRoom, linkRooms, missing, setMainDoor } from '../journey/instant/edit.js';
+import { growRoom } from '../journey/instant/grow.js';
+import { lettersOnly, readWords, spelled } from '../journey/instant/lettering.js';
+import { picturePdf } from '../journey/instant/small-pdf.js';
+import { cornersOf, pull, straighten } from '../journey/instant/straight.js';
+import { sample, trial } from '../scripts/synthetic/score.mjs';
+
+const at = (t, x, y) => ({ t, x, y }), room = (id, kind, ...rects) => ({ id, kind, rects, area: rects.reduce((n, q) => n + ((q[2] - q[0]) * (q[3] - q[1])) / 1e6, 0) });
+
+test('words that stand together name one room, and a place outside the flat is not a room', () => {
+  const marks = printedRooms([at('MAIN', 100, 100), at('BEDROOM', 100, 120), at('BEDROOM', 300, 100), at('KITCHEN/', 500, 100), at('DINING', 500, 120), at('BATH/', 700, 100), at('WC', 700, 120), at('BATH/', 700, 190), at('WC', 700, 210), at('LIVING', 100, 400), at('ACCESS', 100, 600), at('BALCONY', 170, 600), at('2900', 50, 50)], 15);
+  assert.deepEqual(marks.map((m) => m.kind), ['main', 'bedroom', 'kitchen', 'bath', 'bath', 'living', 'air']);
+});
+
+test('a name that is nearly right is put right, and noise is dropped', () => {
+  for (const [text, want] of [['BEDR00M', 'BEDROOM'], ['KITCHFN/', 'KITCHEN'], ['Wwe', 'WC'], ['8ATH', 'BATH'], ['MAlN', 'MAIN']]) assert.equal(spelled({ text, confidence: 30 }), want);
+  assert.equal(spelled({ text: '~=', confidence: 12 }), '');
+});
+
+test('where two looks at the letters differ, the room name wins', async () => {
+  const looks = [[['vad', 55, 100, 100], ['STORE', 90, 300, 100]], [['KITCHEN', 90, 70, 70], ['STQRE', 50, 210, 70]]], word = ([text, confidence, x, y]) => ({ text, confidence, bbox: { x0: x - 5, x1: x + 5, y0: y - 3, y1: y + 3 } });
+  const reader = { setParameters: async () => {}, recognize: async () => ({ data: { blocks: [{ paragraphs: [{ lines: [{ words: looks.shift().map(word) }] }] }] } }) };
+  const found = await readWords(reader, new Uint8Array(1e6).fill(255), 1000, 1000, () => null); assert.deepEqual(found.map((w) => w.t).sort(), ['KITCHEN', 'STORE']);
+});
+
+test('only marks of the size of letters are left for the text reader', () => {
+  const W = 1000, H = 800, g = new Uint8Array(W * H).fill(255), box = (x0, y0, x1, y1) => { for (let y = y0; y < y1; y++) g.fill(0, y * W + x0, y * W + x1); };
+  box(50, 50, 950, 60); box(300, 300, 302, 314); box(300, 307, 308, 309); box(308, 300, 310, 314);   // a wall and a letter H
+  const out = lettersOnly(g, W, H); assert.equal(out[55 * W + 500], 255); assert.equal(out[305 * W + 301], 0);
+});
+
+test('invented sheets with printed names are read with their main door', () => {
+  let doors = 0, rooms = 0, named = 0; for (const n of [5014, 5016]) { const r = trial(n, true); doors += Number(r.front); rooms += r.rooms; named += r.named; }
+  assert.ok(doors === 2, `${doors} of 2 main doors`); assert.ok(named / rooms > 0.9, `${named} of ${rooms} rooms`);
+});
+
+test('a room that holds two different names is divided at the doorway between them', () => {
+  const flat = { rooms: [room('r1', 'kitchen', [0, 0, 3000, 3000], [0, 3000, 900, 3100], [0, 3100, 1600, 4600])], openings: [], windows: [] };
+  splitNamedRooms(flat, [{ kind: 'kitchen', x: 150, y: 150 }, { kind: 'yard', x: 80, y: 380 }], 10);
+  assert.deepEqual(flat.rooms.map((r) => r.kind).sort(), ['kitchen', 'yard']); assert.equal(flat.openings.length, 1);
+});
+
+test('the page knows what is still missing, and the customer can put it right', () => {
+  const flat = { rooms: [room('r1', 'living', [0, 0, 4000, 5000]), room('r2', 'kitchen', [4100, 0, 6500, 3000]), room('r3', 'bath', [4100, 3100, 6500, 5000])], openings: [], windows: [{ room: 'r1', dir: 'x', at: 0, from: 1000, to: 3000, out: -1 }] };
+  assert.equal(missing(flat), 'bedroom');
+  const wall = (x, y) => (x > -2100 && x < 4100 && y > 5000 && y < 9100) && !(x > 0 && x < 3000 && y > 5100 && y < 8500), box = growRoom(flat, wall, 1500, 7000, 20, [12000, 12000]); assert.ok(box);
+  assert.ok(Math.abs(box[2] - box[0] - 3000) < 120 && Math.abs(box[3] - box[1] - 3400) < 120, String(box)); addRoom(flat, box, 'bedroom'); linkRooms(flat);
+  const met = new Set(['r1']); for (let n = 0; n < 4; n++) for (const o of flat.openings) if (met.has(o.a) || met.has(o.b)) { met.add(o.a); met.add(o.b); } assert.equal(met.size, 4, 'every room has a way in');
+  assert.equal(missing(flat), 'door'); assert.equal(setMainDoor(flat, 2000, 2500), false, 'the middle of a room is no place for a door');
+  assert.equal(setMainDoor(flat, 2000, -100), true); assert.equal(missing(flat), ''); assert.equal(flat.windows.length, 0, 'a door and a window do not share one place');
+  setMainDoor(flat, -50, 2000); assert.equal(flat.openings.filter((o) => o.a === 'out' || o.b === 'out').length, 1, 'a flat has one main door');
+});
+
+test('a plan photographed at an angle is pulled straight, and a straight one is left alone', () => {
+  const { pic } = sample(5016), { W, H } = pic, grey = (px) => Uint8Array.from({ length: W * H }, (_, i) => px[i * 4]), off = (px) => { const c = cornersOf(grey(px), W, H); return c ? Math.max(...c.map(([x, y], i) => Math.hypot(x - [0, W, W, 0][i], y - [0, 0, H, H][i]))) : 0; };
+  assert.ok(off(pic.rgba) < 3); const photo = pull(pic.rgba, W, H, [[-30, 20], [W + 10, -35], [W + 40, H + 15], [15, H + 40]]); assert.ok(off(photo) > 25); assert.ok(off(straighten(photo, W, H)) < 8);
+});
+
+test('a photo or a large brochure leaves as a PDF that opens', () => {
+  const pdf = Buffer.from(picturePdf([{ jpeg: new Uint8Array([255, 216, 255, 217]), w: 800, h: 600 }, { jpeg: new Uint8Array([255, 216, 255, 217]), w: 600, h: 800 }])), s = pdf.toString('latin1');
+  assert.match(s, /^%PDF-1\.4/); assert.match(s, /\/Count 2/); assert.match(s, /%%EOF\n$/); const table = +s.match(/startxref\n(\d+)/)[1]; assert.equal(s.slice(table, table + 4), 'xref');
+  s.slice(table).match(/\d{10} 00000 n/g).forEach((line, i) => assert.ok(s.slice(+line.slice(0, 10)).startsWith(`${i + 1} 0 obj`)));
+});
+
+test('the upload page takes photos and large files, and the request itself still carries only a small PDF', () => {
+  const box = { window: {}, setTimeout, clearTimeout }; vm.runInNewContext(readFileSync(new URL('../journey/send.js', import.meta.url), 'utf8'), box); const { pickProblem, planProblem } = box.window.HNM_SEND, file = (name, type, size) => ({ name, type, size });
+  assert.equal(pickProblem(file('plan.jpg', 'image/jpeg', 8e6)), ''); assert.equal(pickProblem(file('brochure.pdf', 'application/pdf', 4e7)), ''); assert.match(pickProblem(file('a.pdf', 'application/pdf', 9e7)), /60 MB/); assert.match(pickProblem(file('a.docx', 'application/msword', 100)), /cannot be read/);
+  assert.ok(planProblem(file('plan.jpg', 'image/jpeg', 8e6))); assert.ok(planProblem(file('brochure.pdf', 'application/pdf', 4e7))); assert.equal(planProblem(file('plan.pdf', 'application/pdf', 2e5)), '');
+});
+
+test('the floor area printed above a plan is read for that plan only, also from unsure letters', () => {
+  const line = (text, x, y) => text.split(' ').map((t, i) => at(t, x + i * 20, y)), words = [...line('Approx. Floor Area 40sqm', 100, 80), ...line('Approx Foor Ar 93 gm', 600, 80), ...line('Floor Area 110 sqm', 100, 900)];
+  const box = (x, y) => ({ x, y, w: 300, h: 300 });
+  assert.equal(printedArea(words, box(100, 100)), 40); assert.equal(printedArea(words, box(600, 100)), 93); assert.equal(printedArea(words, box(100, 920)), 110);
+  assert.equal(printedArea(words, box(600, 500)), 0); assert.equal(printedArea(line('LIVING 3000', 100, 80), box(100, 100)), 0);
+});
+
+test('a coloured brochure plan is never cleaned like a photo', () => {
+  const W = 300, H = 300, pic = new Uint8ClampedArray(W * H * 4).fill(255);
+  for (let y = 60; y < 240; y++) for (let x = 40; x < 260; x++) pic.set(x < 46 || x > 253 || y < 66 || y > 233 ? [20, 20, 20, 255] : [190, 178, 155, 255], (y * W + x) * 4);
+  const out = straighten(pic, W, H); assert.ok(!out || out[(150 * W + 150) * 4] < 200);
+});
+
+test('a customer confirms the rooms and the main door before the design is made', () => {
+  const page = readFileSync(new URL('../journey/instant.html', import.meta.url), 'utf8'); for (const id of ['doorAsk', 'doorYes', 'doorNo', 'nameNo']) assert.ok(page.includes(`id="${id}"`));
+});
+
+test('a doorway is kept once, and never in the middle of a room', () => {
+  const way = (a, b, dir, at, from, to) => ({ a, b, dir, at, from, to }), flat = { rooms: [room('r1', 'bedroom', [0, 0, 3000, 3000]), room('r2', 'hall', [3100, 0, 4200, 3000])], openings: [way('r1', 'r2', 'y', 3030, 500, 1400), way('r2', 'r1', 'y', 3080, 560, 1380), way('r1', 'r2', 'x', 1500, 800, 1700), way('out', 'r2', 'x', 3050, 3200, 4100)] };
+  soundDoors(flat); assert.deepEqual(flat.openings.map((o) => [o.a, o.at]), [['r1', 3030], ['out', 3050]]);
+});
+
+test('the floor beyond a doorway belongs to the room it leads to', () => {
+  const flat = { rooms: [room('r1', 'main', [0, 0, 3000, 5000]), room('r2', 'living', [-4000, 3200, -100, 9000])], openings: [{ a: 'r1', b: 'r2', dir: 'x', at: 4400, from: 1000, to: 1900 }], windows: [] };
+  flat.rooms[0].rects = [[0, 0, 3000, 4000], [1000, 4000, 3000, 5000]]; flat.rooms[1].rects.push([-100, 5100, 3000, 9000]);
+  soundDoors(flat); assert.equal(flat.openings.length, 1); assert.equal(flat.rooms[0].area, 12.8); assert.ok(flat.rooms[1].rects.some((q) => q[1] === 4400 && q[3] === 5000));
+});

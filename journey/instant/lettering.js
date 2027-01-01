@@ -1,0 +1,48 @@
+// Home & Me instant design: prepares a scanned plan for reading the words printed on it. Walls, doors and sinks confuse a text
+// reader, so only marks of the size of letters stay on the sheet.
+import { pieces } from './read-plan.js';
+
+/** Room names, and the words that say a space is not part of the flat. */
+export const NAMES = /KITCHEN|LIVING|DINING|BED|MAIN|MASTER|BATH|W\.?C|TOILET|STORE|SHELTER|YARD|UTILITY|BALCONY|STUDY/i;
+export const named = (words) => words.filter((w) => NAMES.test(w.t)).length;
+
+const SPELL = ['KITCHEN', 'LIVING', 'DINING', 'BEDROOM', 'BATH', 'MASTER', 'TOILET', 'STORE', 'SHELTER', 'HOUSEHOLD', 'YARD', 'SERVICE', 'UTILITY', 'BALCONY', 'STUDY', 'ACCESS', 'CORRIDOR', 'CHUTE', 'AIRCON', 'LEDGE'];
+const away = (a, b) => { let row = Array.from({ length: b.length + 1 }, (_, j) => j); for (let i = 1; i <= a.length; i++) { const next = [i]; for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] !== b[j - 1])); row = next; } return row[b.length]; };
+/** A word as the text reader saw it, { text, confidence }, put right when it is nearly a room name. Empty when it is only noise. */
+export function spelled({ text, confidence }) {
+  const t = text.toUpperCase().replace(/[^A-Z]/g, ''); if (/^W+[CGE]+$/.test(t)) return 'WC'; if (/^.?ATH$/.test(t)) return 'BATH'; if (/^MA[IL1]?N$/.test(t)) return 'MAIN'; if (/^BEDR/.test(t)) return 'BEDROOM';
+  const near = t.length < 4 ? null : SPELL.map((n) => [away(t, n), n]).sort((a, b) => a[0] - b[0])[0];
+  return near && near[0] <= near[1].length / 3.4 ? near[1] : confidence > 40 ? text : '';
+}
+
+/** Grey picture, W x H, with only the letters left on white paper. A small solid block is not a letter but the end of a wall. */
+export function lettersOnly(gray, W, H) {
+  const long = Math.max(W, H), ink = new Uint8Array(W * H), out = new Uint8Array(W * H).fill(255); for (let i = 0; i < ink.length; i++) ink[i] = gray[i] < 165 ? 1 : 0;
+  const { lab, list } = pieces(ink, W, H), keep = list.map((c) => { if (!c) return false; const w = c.x1 - c.x0 + 1, h = c.y1 - c.y0 + 1; const word = h > long * 0.007 && h < long * 0.022 && w < long * 0.16 && c.n > w * h * 0.16;   // letters that ran together
+    return Math.max(w, h) >= Math.max(5, long * 0.0038) && (word || Math.max(w, h) <= long * 0.03) && !(Math.min(w, h) > long * 0.0035 && c.n > w * h * 0.75); });
+  for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) { const i = y * W + x; if (!keep[lab[i]]) continue; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const n = i + b * W + a; if (!lab[n] || keep[lab[n]]) out[n] = gray[n]; } }
+  return out;
+}
+
+/** A smaller copy: the average over the pixels that fall on each new one. */
+function shrink(gray, W, H, k) {
+  const w = Math.round(W * k), h = Math.round(H * k), out = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let v = 0, n = 0; for (let b = Math.floor(y / k); b < Math.max(Math.floor(y / k) + 1, (y + 1) / k) && b < H; b++) for (let a = Math.floor(x / k); a < Math.max(Math.floor(x / k) + 1, (x + 1) / k) && a < W; a++) { v += gray[b * W + a]; n++; } out[y * w + x] = v / n; }
+  return { gray: out, w, h };
+}
+
+/** Words on a sheet of letters: { t, x, y }. One look misses a clear word now and then, so a smaller copy is read too; where the two
+ *  differ, a room name wins over anything else. reader: a Tesseract worker. picture(gray, w, h): a form the reader takes. */
+export async function readWords(reader, letters, W, H, picture) {
+  let found = []; const near = Math.max(W, H) * 0.012;
+  for (const [mode, scale] of [['6', 1], ['11', 0.7]]) {
+    const p = scale === 1 ? { gray: letters, w: W, h: H } : shrink(letters, W, H, scale); await reader.setParameters({ tessedit_pageseg_mode: mode });
+    const { data } = await reader.recognize(await picture(p.gray, p.w, p.h), {}, { blocks: true, text: false });
+    for (const w of (data.blocks || []).flatMap((b) => b.paragraphs.flatMap((q) => q.lines.flatMap((l) => l.words)))) {
+      const t = spelled(w), x = (w.bbox.x0 + w.bbox.x1) / 2 / scale, y = (w.bbox.y0 + w.bbox.y1) / 2 / scale; if (!t) continue;
+      const same = found.filter((f) => Math.abs(f.x - x) < near && Math.abs(f.y - y) < near * 0.8);
+      if (!same.length || (NAMES.test(t) && !same.some((f) => NAMES.test(f.t)))) { found = found.filter((f) => !same.includes(f)); found.push({ t, x, y }); }
+    }
+  }
+  return found;
+}

@@ -30,3 +30,15 @@ test('without colour the names come from words, sizes and doors as before', () =
   const plain = nameRooms(flat()); assert.equal(plain.rooms.find((r) => r.id === 'r1').kind, 'main'); assert.equal(nameRooms(flat(), [{ t: 'KITCHEN', x: 150, y: 150 }]).rooms.find((r) => r.id === 'r1').kind, 'kitchen');
   assert.equal(nameRooms(flat(), [{ t: 'KITCHEN', x: 150, y: 150 }], 10, new Map([['r1', false], ['r2', false]])).rooms.find((r) => r.id === 'r1').kind, 'main', 'a wooden floor is not a kitchen');
 });
+
+test('a brochure that prints two names on one open floor shows two rooms', () => {
+  const open = () => ({ mmPerPx: 10, rooms: [{ id: 'r1', kind: '', area: 23, rects: [[0, 0, 5000, 3600], [3000, 3600, 5000, 6100]] }], openings: [], windows: [] }), wet = new Map([['r1', false]]), living = { t: 'LIVING', x: 250, y: 180 };
+  const two = nameRooms(open(), [living, { t: 'KITCHEN', x: 400, y: 500 }], 10, wet); assert.equal(two.rooms.length, 2); assert.ok(two.rooms.find((r) => r.kind === 'kitchen').rects.some((q) => q[0] <= 4000 && q[2] >= 4000 && q[1] <= 5000 && q[3] >= 5000), 'the kitchen is where its name is'); assert.ok(two.openings.length, 'open to each other');
+  assert.equal(nameRooms(open(), [living], 10, wet).rooms.length, 1);
+});
+
+test('a dry kitchen printed in the living room is no second kitchen', () => {
+  const home = { mmPerPx: 10, rooms: [{ id: 'r1', kind: '', area: 23, rects: [[0, 0, 5000, 3600], [3000, 3600, 5000, 6100]] }, { id: 'r2', kind: '', area: 7, rects: [[5100, 3600, 7900, 6100]] }, { id: 'r3', kind: '', area: 10, rects: [[5100, 0, 7900, 3500]] }], openings: [{ a: 'r1', b: 'r2', dir: 'y', at: 5050, from: 4000, to: 5000 }, { a: 'r1', b: 'r3', dir: 'y', at: 5050, from: 2000, to: 2900 }], windows: [{ room: 'r3', dir: 'x', at: 0, out: -1, from: 5600, to: 7200 }] };
+  const words = [{ t: 'LIVING', x: 250, y: 180 }, { t: 'KITCHEN', x: 400, y: 500 }, { t: 'KITCHEN', x: 650, y: 480 }, { t: 'BEDROOM', x: 650, y: 180 }];
+  assert.equal(nameRooms(home, words, 10, new Map([['r1', false], ['r2', true], ['r3', false]])).rooms.length, 3);
+});
