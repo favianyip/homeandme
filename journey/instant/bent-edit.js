@@ -1,6 +1,6 @@
 // Home & Me instant design: corrections by hand in a flat with slanted or round walls. edit.js decides what a correction means; this does the
 // sums where a wall is not straight. A room without such a wall never comes here.
-import { bendWall, faces, handOf, onFloor, outlineOf, outward, place, shape, slice, wallEdges } from './bends.js';
+import { bendWall, faces, handOf, lay, onFloor, outlineOf, outward, place, shape, slice, wallEdges } from './bends.js';
 import { beside, crossing, far, long, mix, nearest, size, within } from './shapes.js';
 
 const WALL = 350, LEAST = 500;   // mm: the thickest wall between two rooms, and the shortest stretch they share
@@ -100,6 +100,7 @@ export function boxBent(room, box) {
 
 /**
  * Give a room the slanted or round wall the reader saw on the plan. seen: { line, thick }, the line along the outer face of the wall with the flat on its right hand, and how thick the wall is.
+ * With seen.glass it looks like a window: where the reader marked none, one is marked unsure, and the customer is asked.
  * Returns the room, or null (and changes nothing) when the wall cannot be placed.
  */
 export function drawBent(flat, seen) {
@@ -111,6 +112,8 @@ export function drawBent(flat, seen) {
     const loops = outlineOf(r), gap = (p) => near(r, p), thick = seen.thick || Math.min(WALL, Math.max(60, Math.min(...[line[0], line.at(-1)].map((p) => (onFloor(r, ...p) ? WALL : gap(p))).filter((v) => v < WALL), 150)));
     const path = beside(line, thick, -1); for (const end of [0, path.length - 1]) { const p = path[end], q = path[end ? end - 1 : 1], l = far(q, p), way = [(p[0] - q[0]) / l, (p[1] - q[1]) / l], a = [p[0] - way[0] * Math.min(l * 0.9, 600), p[1] - way[1] * Math.min(l * 0.9, 600)], b = [p[0] + way[0] * 900, p[1] + way[1] * 900]; let best = null;
       for (const o of loops) o.forEach((u, i) => { const v = o[(i + 1) % o.length]; if (!crossing(a, b, u, v)) return; const d = (b[0] - a[0]) * (v[1] - u[1]) - (b[1] - a[1]) * (v[0] - u[0]), t = ((u[0] - a[0]) * (v[1] - u[1]) - (u[1] - a[1]) * (v[0] - u[0])) / d, x = mix(a, b, t); if (!best || far(x, p) < far(best, p)) best = x; }); if (best) path[end] = best; }
-    if (bendWall(flat, r.id, path.map((p) => p.map(Math.round)))) return r;
+    if (!bendWall(flat, r.id, path.map((p) => p.map(Math.round)))) continue;
+    if (seen.glass && !flat.windows.some((w) => w.room === r.id && w.path)) for (const f of faces(path)) if (long(f) > 600) flat.windows.push({ ...lay({ room: r.id }, slice(f, 100, long(f) - 100), r), unsure: true });
+    return r;
   } return null;
 }

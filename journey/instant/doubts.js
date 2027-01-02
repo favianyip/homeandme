@@ -53,7 +53,7 @@ export function settle(flat, d) {
 
 /** One room that is two: read so from the printed names, or said by the customer. Only dividing it, or saying it is one room after all, settles this. */
 export const merged = (r) => r.unsure === 'two' || r.unsure === 'split';
-const ROOMS = { two: 'Two room names are printed in this', unnamed: 'We found no name on your plan for this', other: 'Your plan seems to print another name in this', through: 'This' };
+const ROOMS = { again: 'It took us a second look at your plan to find this', two: 'Two room names are printed in this', unnamed: 'We found no name on your plan for this', other: 'Your plan seems to print another name in this', through: 'This' };
 /** The question in words: { text, yes, no, move }. no and move are left out where they make no sense. */
 export function question(flat, d) {
   const name = (id) => (id === 'out' ? 'outside' : 'the ' + KINDS[(flat.rooms.find((r) => r.id === id) || {}).kind || 'living'].toLowerCase());

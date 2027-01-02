@@ -48,6 +48,7 @@ journey/instant/looks.js
 journey/instant/model.js
 journey/instant/names.js
 journey/instant/odd-shapes.js
+journey/instant/squared.js
 journey/instant/pages.js
 journey/instant/read-plan.js
 journey/instant/reader.js

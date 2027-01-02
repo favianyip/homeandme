@@ -12,6 +12,7 @@ import { smallPdf } from './small-pdf.js';
 import { wordsOn } from './words.js';
 import { LOOKS } from './looks.js';
 import { sampleFlat } from './sample.js';
+import { withBends } from './squared.js';
 import { confirmed } from './confirmed.js';
 import { advice } from './walkways.js';
 
@@ -93,7 +94,7 @@ async function pictured(p, b) {
 async function read(b) {
   busy('Reading your rooms'); await paint(); const p = S.pages[S.page], m = Math.max(b.w, b.h) * 0.02, box = [Math.max(0, b.x - m), Math.max(0, b.y - m), 0, 0]; box[2] = Math.min(p.w, b.x + b.w + m) - box[0]; box[3] = Math.min(p.h, b.y + b.h + m) - box[1];
   const k = 1000 / Math.max(box[2], box[3]), printed = await p.words().catch(() => []), sqm = printedArea(printed, b) || await pictured(p, b) || size(), words = printed.map((w) => ({ t: w.t, x: (w.x - box[0]) * k, y: (w.y - box[1]) * k })).filter((w) => w.x > 0 && w.y > 0 && w.x < box[2] * k && w.y < box[3] * k); let flat = null, got = null;
-  try { got = named(words) > 2 ? { picture: await p.draw(box, 1400), sheet: await p.draw(box), words } : await legible(p, box); flat = await ask('read', got.sheet, { sqm, words: got.words }); if (flat.ok) Object.assign(flat, await ask('odd', got.lettered || got.sheet, { flat, words: got.words })); } catch (e) { flat = null; }
+  try { got = named(words) > 2 ? { picture: await p.draw(box, 1400), sheet: await p.draw(box), words } : await legible(p, box); flat = await ask('read', got.sheet, { sqm, words: got.words }); flat = await withBends(flat, (f) => ask('odd', got.lettered || got.sheet, { flat: f, words: got.words }), (options) => ask('again', got.sheet, { ...options, sqm, words: got.words })); } catch (e) { flat = null; }
   const whole = flat && flat.ok && !cutOff(flat, [got.sheet.width * flat.mmPerPx, got.sheet.height * flat.mmPerPx]);
   if (!whole || flat.rooms.length < 2) { busy(''); await showPage(); $('pickLead').textContent = flat && flat.ok && !whole ? (kindsLacking(flat) ? 'We could not read all the rooms on this plan. Drag a box close to the outer walls of your flat, or add a clearer picture. Or our designer can read it for you.' : 'Part of your flat seems to be cut off. Please add a picture that shows the whole plan, with every outer wall. Or our designer can look at it for you.') : 'We could not read the rooms there. Drag a box close to the outer walls of your flat, or add a clear picture of the whole plan. Or our designer can read it for you.'; return; }
   flat.size = sizeName(); S.flat = linkRooms(flat); S.crop = box; S.picture = got.picture; S.ink = got.sheet; S.shot = got.picture.toDataURL('image/jpeg', 0.8); S.past = []; S.doorSure = false; busy(''); showRooms();

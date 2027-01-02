@@ -20,5 +20,6 @@ export function confirmed(flat) {
     out[list] = (flat[list] || []).map((item) => Object.fromEntries(keys.filter((k) => item[k] !== undefined && item[k] !== null).map((k) => [k, item[k]])));
   }
   if (flat.straight && flat.straight.length) out.straight = madeStraight(flat);
+  for (const k of ['joined', 'whole']) if (flat[k] === true) out[k] = true;   // the customer said: the pieces of this drawing are one flat; these rooms are the whole flat
   return JSON.stringify(out).length <= MOST ? out : null;
 }
