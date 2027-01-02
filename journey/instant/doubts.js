@@ -40,6 +40,8 @@ export function settle(flat, d) {
   else if (d.what === 'door') delete flat.openings[d.at].unsure; else if (d.what === 'window') delete flat.windows[d.at].unsure; else { const r = flat.rooms.find((q) => q.id === d.room); if (d.what === 'dark') r.dark = true; else { r.sure = true; delete r.unsure; } }
 }
 
+/** One room that is two: read so from the printed names, or said by the customer. Only dividing it, or saying it is one room after all, settles this. */
+export const merged = (r) => r.unsure === 'two' || r.unsure === 'split';
 const ROOMS = { two: 'Two room names are printed in this', unnamed: 'We found no name on your plan for this', other: 'Your plan seems to print another name in this', through: 'This' };
 /** The question in words: { text, yes, no, move }. no and move are left out where they make no sense. */
 export function question(flat, d) {
@@ -49,7 +51,7 @@ export function question(flat, d) {
   if (d.what === 'dark') return { text: `We found no window in ${name(d.room)}. Does it have one?`, yes: 'It has no window', no: 'Mark its window' };
   if (d.what === 'window') return { text: `Is there a window in ${name(d.room)}, at the dashed line?`, yes: 'Yes, there is', no: 'No, take it away', move: true };
   if (d.what === 'door') { const o = flat.openings[d.at]; return o.a === 'out' || o.b === 'out' ? { text: 'Is this your main door, at the dashed line?', yes: 'Yes, it is', no: 'No, I will mark it' } : { text: `Is there a door or opening between ${name(o.a)} and ${name(o.b)}, at the dashed line?`, yes: 'Yes, there is', no: 'No, take it away', move: true }; }
-  const kind = KINDS[flat.rooms.find((r) => r.id === d.room).kind].toLowerCase(); return { text: d.why === 'through' ? `The only other way to a bedroom seems to run through this ${kind}. Are its name, walls and doors right?` : `${ROOMS[d.why]} ${kind}. Are its name and its walls right?`, yes: 'Yes, it is right', no: 'Correct it', team: true };
+  const kind = KINDS[flat.rooms.find((r) => r.id === d.room).kind].toLowerCase(); if (d.why === 'split') return { text: `You told us this ${kind} is two rooms in one. Please divide it.`, yes: 'It is one room', no: 'Divide it', team: true }; return { text: d.why === 'through' ? `The only other way to a bedroom seems to run through this ${kind}. Are its name, walls and doors right?` : `${ROOMS[d.why]} ${kind}. Are its name and its walls right?`, yes: 'Yes, it is right', no: 'Correct it', team: true };
 }
 
 /** Rooms whose name is only our guess: not printed on the plan where we could read it, and not yet confirmed by the customer. */

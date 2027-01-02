@@ -37,6 +37,9 @@ export function joinRooms(flat, id, into) {
   flat.openings = flat.openings.filter((o) => !((o.a === id && o.b === into) || (o.b === id && o.a === into))); for (const o of flat.openings) { if (o.a === id) o.a = into; if (o.b === id) o.b = into; } for (const w of flat.windows) if (w.room === id) w.room = into; return flat;
 }
 
+/** Both halves of a divided room need an answer of their own: what was said about the whole no longer counts. */
+function divide(flat, room, parts, cut, kind) { const fresh = applySplit(flat, room, parts, cut); fresh.kind = kind; for (const k of ['said', 'sure', 'unsure', 'dark']) delete room[k]; return fresh; }
+
 /** Divide a room along a line drawn by hand, from p to q. Returns the new room, or null when the line does not cut it. */
 export function cutRoom(flat, p, q) {
   const dir = Math.abs(q[0] - p[0]) > Math.abs(q[1] - p[1]) ? 'x' : 'y', x = (p[0] + q[0]) / 2, y = (p[1] + q[1]) / 2, at = dir === 'x' ? y : x, along = dir === 'x' ? x : y, inside = (r, a, t) => r.rects.some((k) => (dir === 'x' ? t >= k[0] && t <= k[2] && a >= k[1] && a <= k[3] : a >= k[0] && a <= k[2] && t >= k[1] && t <= k[3]));
@@ -45,15 +48,17 @@ export function cutRoom(flat, p, q) {
   const near = cutsOf(room.rects).filter((c) => c.dir === dir && Math.abs(c.at - at) < 350 && c.from <= along && c.to >= along).sort((a, b) => Math.abs(a.at - at) - Math.abs(b.at - at))[0];
   let cut = near; if (!cut) { let a = along, b = along; while (inside(room, at, a - 10) && along - a < 30000) a -= 10; while (inside(room, at, b + 10) && b - along < 30000) b += 10; // the steps stop just short of the wall: the cut runs right up to it, or the two halves would still meet in the gap
     const i = dir === 'x' ? 0 : 1, wall = (v) => room.rects.flatMap((r) => [r[i], r[i + 2]]).sort((m, n) => Math.abs(m - v) - Math.abs(n - v))[0]; cut = { dir, at: Math.round(at), from: wall(a), to: wall(b) }; }
-  const parts = splitRects(room.rects, cut); if (!parts) return null; const fresh = applySplit(flat, room, parts, cut); fresh.kind = 'kitchen'; return fresh;
+  const parts = splitRects(room.rects, cut); if (!parts) return null; return divide(flat, room, parts, cut, 'kitchen');
 }
 
 /** Take the part of a room inside a box drawn by hand out as a room of its own: for a room that another one goes round. Its sides move to walls close by. */
 export function boxRoom(flat, p, q) {
   const box = [Math.min(p[0], q[0]), Math.min(p[1], q[1]), Math.max(p[0], q[0]), Math.max(p[1], q[1])], over = (r) => [Math.max(r[0], box[0]), Math.max(r[1], box[1]), Math.min(r[2], box[2]), Math.min(r[3], box[3])], real = (r) => r[2] - r[0] > 1 && r[3] - r[1] > 1;
   const room = flat.rooms.map((r) => ({ r, in: areaOf(r.rects.map(over).filter(real)) })).sort((a, b) => b.in - a.in)[0].r; for (const i of [0, 1, 2, 3]) { const near = room.rects.flatMap((r) => [r[i % 2], r[(i % 2) + 2]]).sort((a, b) => Math.abs(a - box[i]) - Math.abs(b - box[i]))[0]; if (Math.abs(near - box[i]) < 350) box[i] = near; }
-  const inner = room.rects.map(over).filter(real), outer = room.rects.flatMap((r) => { const o = over(r); return real(o) ? [[r[0], r[1], r[2], o[1]], [r[0], o[3], r[2], r[3]], [r[0], o[1], o[0], o[3]], [o[2], o[1], r[2], o[3]]].filter(real) : [r]; });
-  if (areaOf(inner) < 1 || areaOf(outer) < 1 || mainPart(outer).length !== outer.length) return null; const fresh = applySplit(flat, room, [mergeRects(inner), mergeRects(outer)], {}); flat.openings.pop(); fresh.kind = 'bedroom'; return fresh;
+  // where two walls do not quite line up, a sliver of floor can stay behind on the far side: it belongs to neither
+  const whole = areaOf(room.rects), inner = mainPart(room.rects.map(over).filter(real)), outer = mainPart(room.rects.flatMap((r) => { const o = over(r); return real(o) ? [[r[0], r[1], r[2], o[1]], [r[0], o[3], r[2], r[3]], [r[0], o[1], o[0], o[3]], [o[2], o[1], r[2], o[3]]].filter(real) : [r]; }));
+  if (areaOf(inner) < 1 || areaOf(outer) < 1 || areaOf(inner) + areaOf(outer) < whole - 0.6) return null;
+  const fresh = divide(flat, room, [mergeRects(inner), mergeRects(outer)], {}, 'bedroom'); flat.openings.pop(); return fresh;
 }
 
 /** Give the plan its true size again when the customer corrects the floor area. */

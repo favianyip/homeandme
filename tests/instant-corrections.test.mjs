@@ -1,7 +1,7 @@
 // What the customer can put right on the Rooms page, and that the 3D flat and the request follow it.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cutOff, doubtNames, doubts, question, settle } from '../journey/instant/doubts.js';
+import { cutOff, doubtNames, doubts, guessed, question, settle } from '../journey/instant/doubts.js';
 import { addDoor, addWindow, boxRoom, cutRoom, joinRooms, needed, setMainDoor, setWide } from '../journey/instant/edit.js';
 import { buildWalls } from '../journey/instant/layout.js';
 import { confirmed } from '../journey/instant/confirmed.js';
@@ -72,4 +72,13 @@ test('a line drawn by hand divides a room wherever it is drawn, also when it sto
 test('a box drawn by hand takes a bedroom out of the living room that goes round it', () => {
   const f = flat(); f.rooms[0].rects = [[0, 4100, 8000, 8000]]; f.windows = [{ room: 'r1', dir: 'y', at: 8000, out: 1, from: 6500, to: 7500 }]; const fresh = boxRoom(f, [5003, 5508], [7900, 7950]); assert.deepEqual(fresh.rects, [[5003, 5508, 8000, 8000]]);
   assert.equal(f.windows[0].room, fresh.id); assert.equal(Math.round(f.rooms.reduce((t, r) => t + r.area, 0) * 10), Math.round(flat().rooms.reduce((t, r) => t + r.area, 0) * 10)); assert.ok(!f.openings.some((o) => o.a === undefined || o.at === undefined)); assert.equal(boxRoom(flat(), [0, 4100], [8000, 8000]), null);
+});
+
+test('a box takes a shelter out of the living room although its wall is not flush with the room beside it', () => {
+  const f = flat(); f.rooms[0].rects = [[0, 4100, 8000, 6000], [0, 6000, 5900, 8000], [6100, 6000, 8000, 8125], [5900, 6000, 6100, 8000]]; const fresh = boxRoom(f, [6160, 5960], [8040, 8055]); assert.ok(fresh); assert.ok(Math.abs(fresh.rects.reduce((t, q) => t + (q[2] - q[0]) * (q[3] - q[1]), 0) / 1e6 - 4) < 0.5);
+});
+
+test('a room the customer calls two rooms in one stops the way on until it is divided, and both halves are asked again', () => {
+  const f = flat(), r = f.rooms[0]; r.said = true; r.unsure = 'split'; const d = doubts(f).find((q) => q.why === 'split'); assert.equal(d.room, r.id); assert.match(question(f, d).text, /two rooms in one/); assert.ok(question(f, d).team);
+  const fresh = boxRoom(f, [5003, 5508], [7900, 7950]); assert.ok(!doubts(f).some((q) => q.why === 'split')); assert.ok(guessed(f).includes(r) && guessed(f).includes(fresh));
 });
