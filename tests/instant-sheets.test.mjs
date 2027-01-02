@@ -174,7 +174,8 @@ test('sizes printed on the plan are weighed against what was read, and never win
 test('a name on a dark timber floor is kept for the text reader, and the floor is not taken for ink', () => {
   const W = 400, H = 300, gray = new Uint8Array(W * H).fill(255), block = (x0, y0, x1, y1, v) => { for (let y = y0; y < y1; y++) gray.fill(v, y * W + x0, y * W + x1); };
   block(40, 40, 360, 260, 158); for (let n = 0; n < 7; n++) { block(120 + n * 9, 140, 122 + n * 9, 147, 60); block(120 + n * 9, 140, 126 + n * 9, 142, 60); }
-  const kept = lettersOnly(gray, W, H), dark = (x0, y0, x1, y1) => { let n = 0; for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) if (kept[y * W + x] < 165) n++; return n; };
+  const rgba = new Uint8ClampedArray(W * H * 4); for (let i = 0; i < W * H; i++) rgba.set([gray[i], gray[i], gray[i] === 158 ? 130 : gray[i], 255], i * 4);
+  const kept = lettersOnly(gray, W, H, rgba), dark = (x0, y0, x1, y1) => { let n = 0; for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) if (kept[y * W + x] < 165) n++; return n; };
   assert.ok(dark(115, 135, 190, 152) > 80); assert.equal(dark(200, 160, 350, 250), 0);
 });
 
