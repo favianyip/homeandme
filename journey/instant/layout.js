@@ -3,6 +3,9 @@
 // Every piece is { type, room, x, y, w, d, h, turn, ... }: x,y is the centre on the floor, w runs along the wall,
 // d comes out from it, and turn (0, 90, 180, 270) is the way its front looks: 0 = +y, 90 = +x, 180 = -y, 270 = -x.
 import { edgesOf, clearWidth } from './read-plan.js';
+import { bent, outward, steps, wallEdges } from './bends.js';
+import { band, bentWalls, strips } from './bent-walls.js';
+import { boxAround, far, long, mix } from './shapes.js';
 import { AIM, CLEAR, Floor, routes, watching } from './walkways.js';
 
 export const CEILING = 2600, DOOR = 2100, SKIN = 110;
@@ -19,7 +22,7 @@ const uniq = (l) => [...new Set(l)].sort((a, b) => a - b);
 function straighten(flat) {
   const lined = (id, o) => { const r = flat.rooms.find((q) => q.id === id); return !r || edgesOf(r.rects).some((e) => e.dir === o.dir && Math.abs(e.at - o.at) < 400 && Math.min(e.to, o.to) - Math.max(e.from, o.from) > (o.to - o.from) / 2); };
   for (const o of flat.openings) {
-    if (lined(o.a, o) && lined(o.b, o)) continue; const [a, b] = [o.a, o.b].map((id) => flat.rooms.find((q) => q.id === id)); if (!a || !b) continue; let best = null;
+    if (o.path || (lined(o.a, o) && lined(o.b, o))) continue; const [a, b] = [o.a, o.b].map((id) => flat.rooms.find((q) => q.id === id)); if (!a || !b) continue; let best = null;
     for (const e of edgesOf(a.rects)) for (const f of edgesOf(b.rects)) { const from = Math.max(e.from, f.from), to = Math.min(e.to, f.to); if (e.dir === f.dir && e.out !== f.out && Math.abs(e.at - f.at) < 300 && to - from > 700 && (!best || to - from > best.to - best.from)) best = { dir: e.dir, at: (e.at + f.at) / 2, from, to }; }
     if (best) { const m = (best.from + best.to) / 2, w = Math.min(best.to - best.from, Math.max(800, o.to - o.from)) / 2; Object.assign(o, best, { from: m - w, to: m + w }); }
   }
@@ -29,10 +32,11 @@ function straighten(flat) {
 export function buildWalls(flat) {
   straighten(flat); const all = flat.rooms.flatMap((r) => r.rects), xs = [], ys = [];
   for (const q of all) { xs.push(q[0] - SKIN, q[0], q[2], q[2] + SKIN); ys.push(q[1] - SKIN, q[1], q[3], q[3] + SKIN); }
+  for (const r of flat.rooms) if (r.bends) for (const q of strips(r, SKIN)) { xs.push(q[0], q[2]); ys.push(q[1], q[3]); }
   const cuts = [], heads = [];
   const inside = (x, y) => inRects(all, x, y);
   for (const o of flat.openings) {
-    const m = (o.from + o.to) / 2, at = (t) => (o.dir === 'x' ? inside(m, t) : inside(t, m));
+    if (o.path) continue; const m = (o.from + o.to) / 2, at = (t) => (o.dir === 'x' ? inside(m, t) : inside(t, m));
     let c = null; for (let k = 0; k <= 420 && c === null; k += 10) { if (!at(o.at + k)) c = o.at + k; else if (!at(o.at - k)) c = o.at - k; }
     if (c === null) { // the two rooms touch: the doorway has no thickness of its own on the plan
       o.gap = [o.at - 45, o.at + 45]; if (!o.wide && o.to - o.from < 1500) heads.push(o.dir === 'x' ? [o.from, o.at - 45, o.to, o.at + 45] : [o.at - 45, o.from, o.at + 45, o.to]); continue;
@@ -44,14 +48,14 @@ export function buildWalls(flat) {
     xs.push(box[0], box[2]); ys.push(box[1], box[3]);
   }
   for (const w of flat.windows) {
-    const a = w.at - (w.out < 0 ? 420 : 4), b = w.at + (w.out < 0 ? 4 : 420), box = w.dir === 'x' ? [w.from, a, w.to, b] : [a, w.from, b, w.to];
+    if (w.path) continue; const a = w.at - (w.out < 0 ? 420 : 4), b = w.at + (w.out < 0 ? 4 : 420), box = w.dir === 'x' ? [w.from, a, w.to, b] : [a, w.from, b, w.to];
     const small = w.to - w.from < 900 || (flat.rooms.find((r) => r.id === w.room) || {}).kind === 'bath';
     cuts.push({ kind: 'window', box, w, sill: small ? 1400 : 900, head: small ? 2100 : 2350 });
     w.sill = small ? 1400 : 900; w.head = small ? 2100 : 2350;
     if (w.dir === 'x') xs.push(w.from, w.to); else ys.push(w.from, w.to);
   }
   const X = uniq(xs.map(Math.round)), Y = uniq(ys.map(Math.round)), nx = X.length - 1, ny = Y.length - 1, cell = [];
-  const near = all.map((q) => [q[0] - SKIN, q[1] - SKIN, q[2] + SKIN, q[3] + SKIN]);
+  const near = flat.rooms.flatMap((r) => (r.bends ? strips(r, SKIN) : r.rects.map((q) => [q[0] - SKIN, q[1] - SKIN, q[2] + SKIN, q[3] + SKIN])));
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const x = (X[i] + X[i + 1]) / 2, y = (Y[j] + Y[j + 1]) / 2; cell.push(inside(x, y) ? 1 : inRects(near, x, y) ? 2 : 0); }
   // closed-in leftovers (ducts, thick columns) are solid too
   const out = new Uint8Array(nx * ny), st = [];
@@ -70,11 +74,11 @@ export function buildWalls(flat) {
   for (const q of touching(flat)) boxes.push([...q, 0, CEILING, 'wall']);
   const byCut = new Map(); for (const [b, c] of spans.win) { if (!byCut.has(c)) byCut.set(c, []); byCut.get(c).push(b); }
   for (const [c, list] of byCut) for (const q of join(list)) { boxes.push([...q, 0, c.sill, 'sill'], [...q, c.head, CEILING, 'over']); const w = c.w; w.depth = Math.max(w.depth || 0, w.dir === 'x' ? q[3] - q[1] : q[2] - q[0]); }
-  return boxes;
+  return bent(flat) ? bentWalls(flat, boxes, cuts.map((c) => ({ ...c, wide: c.o && c.o.wide })), { SKIN, DOOR, CEILING }) : boxes;
 }
 /** Where two rooms touch without a wall on the plan, a thin one is put in, except at doors and open sides. */
 function touching(flat) {
-  const list = flat.rooms.map((r) => edgesOf(r.rects)), out = [];
+  const list = flat.rooms.map(wallEdges), out = [];
   for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) for (const e of list[i]) for (const f of list[j]) {
     if (e.dir !== f.dir || e.out === f.out || Math.abs(e.at - f.at) > 2) continue; let runs = [[Math.max(e.from, f.from), Math.min(e.to, f.to)]];
     for (const o of flat.openings) if (o.dir === e.dir && Math.abs(o.at - e.at) < 200) runs = runs.flatMap(([p, q]) => (o.to <= p || o.from >= q ? [[p, q]] : [[p, o.from], [o.to, q]]));
@@ -102,13 +106,14 @@ function apart(rects) {
 class Room {
   constructor(flat, room, way, before = []) {
     this.before = before; this.flat = flat; this.room = room; this.rects = apart(room.rects); this.items = []; this.keep = [];
-    this.edges = edgesOf(room.rects); this.windows = flat.windows.filter((w) => w.room === room.id);
+    this.edges = wallEdges(room); this.windows = flat.windows.filter((w) => w.room === room.id);
     this.doors = flat.openings.filter((o) => o.a === room.id || o.b === room.id);
     for (const o of this.doors) {
+      if (o.path) { this.keep.push(...band(room, o.path, (o.wide ? 650 : 850) + o.reach[0], 50).map(boxAround)); continue; }
       const wide = o.wide || o.to - o.from > 1500, reach = wide ? 650 : 850, g = o.gap || [o.at, o.at];
       this.keep.push(o.dir === 'x' ? [o.from - 40, g[0] - reach, o.to + 40, g[1] + reach] : [g[0] - reach, o.from - 40, g[1] + reach, o.to + 40]);
     }
-    this.lace = CURTAINED.includes(room.kind) ? this.windows.filter((w) => w.to - w.from > 700).map((w) => { const [a, b] = [w.at, w.at - w.out * LACE].sort((p, q) => p - q); return w.dir === 'x' ? [w.from - LACE, a, w.to + LACE, b] : [a, w.from - LACE, b, w.to + LACE]; }) : [];
+    this.lace = CURTAINED.includes(room.kind) ? this.windows.filter((w) => (w.path ? long(w.path) : w.to - w.from) > 700).flatMap((w) => { if (w.path) return band(room, w.path, LACE, 0).map(boxAround); const [a, b] = [w.at, w.at - w.out * LACE].sort((p, q) => p - q); return [w.dir === 'x' ? [w.from - LACE, a, w.to + LACE, b] : [a, w.from - LACE, b, w.to + LACE]]; }) : [];
     const b = [Math.min(...this.rects.map((q) => q[0])), Math.min(...this.rects.map((q) => q[1])), Math.max(...this.rects.map((q) => q[2])), Math.max(...this.rects.map((q) => q[3]))];
     this.box = b; this.level = CLEAR; this.ways = [];
     if (way && way.on.length && MAKE[room.kind] !== nothing) { this.floor = new Floor(room); this.ways = way.on.filter((w) => w.door !== way.by).map((w) => ({ ...w, by: way.by, walls: this.floor.width(this.floor.walls, way.by, w.door) })); }
@@ -482,7 +487,7 @@ const MAKE = {
 /** Furnish the whole flat. theme 1 to 4 follows the four themes on the site: open living, feature wall, dining room, library wall. */
 export function furnish(flat, theme = 1) {
   if (flat.openings.some((o) => !o.gap)) buildWalls(flat); // doorways need their depth before furniture goes in
-  const key = JSON.stringify([flat.rooms.map((r) => [r.id, r.kind, r.rects]), flat.openings, flat.windows]); if (kept.key !== key) kept = { key, all: [] };
+  const key = JSON.stringify([flat.rooms.map((r) => [r.id, r.kind, r.rects, ...(r.bends ? [r.bends] : [])]), flat.openings, flat.windows]); if (kept.key !== key) kept = { key, all: [] };
   while (kept.all.length < theme) kept.all.push(layout(flat, kept.all.length + 1, kept.all)); // each layout looks at the ones before it
   return kept.all[theme - 1].map((i) => ({ ...i }));
 }
@@ -491,7 +496,7 @@ function layout(flat, theme, older) {
   const items = [], ways = routes(flat), done = [];
   for (const room of flat.rooms) {
     const R = new Room(flat, room, ways.get(room.id), older.map((l) => l.filter((i) => i.room === room.id))); (MAKE[room.kind] || MAKE.unsure)(R, theme); done.push(R);
-    if (CURTAINED.includes(room.kind)) for (const w of R.windows) if (w.to - w.from > 700) {
+    if (CURTAINED.includes(room.kind)) for (const w of R.windows) if (w.path) items.push(...hung(room, w)); else if (w.to - w.from > 700) {
       const m = (w.from + w.to) / 2, at = w.at - w.out * LACE / 2; items.push({ type: 'curtain', room: room.id, x: w.dir === 'x' ? m : at, y: w.dir === 'x' ? at : m, w: w.to - w.from + 2 * LACE, d: LACE - 20, h: CEILING, turn: w.dir === 'x' ? (w.out > 0 ? 180 : 0) : w.out > 0 ? 270 : 90, flat: true });
     }
   }
@@ -499,6 +504,13 @@ function layout(flat, theme, older) {
   const table = () => done.some((R) => R.items.some((i) => i.type === 'dining')), of = (k) => done.filter((R) => R.room.kind === k);
   if (!table() && !of('kitchen').some((R) => dining(R, theme, null, 1))) for (const R of of('living')) { const kept = R.items; R.items = []; living(R, theme, true); if (!table()) R.items = kept; }
   return [...done.flatMap((R) => R.items.filter((i) => i.only !== false)), ...items];
+}
+
+/** Curtains on a slanted or round window: one for every step of it, with the drapes only at the two ends. */
+function hung(room, w) {
+  if (long(w.path) <= 700) return []; const last = w.path.length - 2, rail = band(room, w.path, LACE / 2, 0); return steps(w).map(([a, b], i) => {
+    const n = outward(room, a, b), [p, q] = rail[i], m = mix(p, q, 0.5); return { type: 'curtain', room: room.id, x: Math.round(m[0]), y: Math.round(m[1]), w: Math.round(far(p, q)), d: LACE - 20, h: CEILING, turn: +((Math.atan2(-n[0], -n[1]) * 180) / Math.PI).toFixed(2), flat: true, ...(last ? { drapes: [...(i ? [] : [p]), ...(i === last ? [q] : [])].map((e) => ((e[0] - m[0]) * -n[1] - (e[1] - m[1]) * -n[0] > 0 ? 1 : -1)) } : {}) };
+  });
 }
 
 /** Where a person would stand to photograph each room: {room, kind, n, x, y, tx, ty}. */

@@ -30,6 +30,8 @@ journey/journey.css
 journey/instant.html
 journey/instant/app.js
 journey/instant/area.js
+journey/instant/bends.js
+journey/instant/bent-walls.js
 journey/instant/by-lines.js
 journey/instant/by-words.js
 journey/instant/confirmed.js
@@ -48,6 +50,7 @@ journey/instant/pages.js
 journey/instant/read-plan.js
 journey/instant/reader.js
 journey/instant/sample.js
+journey/instant/shapes.js
 journey/instant/small-pdf.js
 journey/instant/straight.js
 journey/instant/view.js
