@@ -20,7 +20,7 @@ for (const [seed, what] of [[30008, 'bay'], [31041, 'cut corner']]) test(`the ro
   const asked = doubts(flat).filter((d) => d.why === 'again'); assert.ok(asked.length, 'a room that only the second reading found is asked about'); assert.match(question(flat, asked[0]).text, /second look/); assert.ok(question(flat, asked[0]).team);
   const seen = flat.bent[0]; assert.ok(seen.glass); assert.ok(drawBent(flat, seen)); const windows = flat.windows.filter((w) => w.path || w.unsure); assert.ok(windows.length, 'a wall that looks like a window is asked about'); assert.equal(flat.format, 'hnm-flat-v2');
 });
-test('a plan with straight walls is read once, and nothing in it changes', async () => { for (const seed of [30008, 31041]) { const { first, flat, again } = await read(seed, true); assert.equal(again, 0); const { bent, unread, ...rest } = flat; assert.deepEqual(rest, first); assert.deepEqual(bent, []); } });
+test('a plan with straight walls is read once, and nothing in it changes', async () => { for (const seed of [30008, 31041]) { const { first, flat, again } = await read(seed, true); assert.equal(again, 0); for (const k of Object.keys(first)) assert.deepEqual(flat[k], first[k], k); assert.deepEqual(flat.bent, []); } });
 test('a second reading that does not solve the wall is not used', async () => {
   const seen = { line: [[0, 900], [900, 0]], box: [0, 0, 900, 900], thick: 130 }, first = { ok: true, mmPerPx: 10, rooms: [], openings: [], windows: [] }; const flat = await withBends(first, () => ({ bent: [seen], unread: [] }), () => ({ ok: true, mmPerPx: 10, rooms: [], openings: [], windows: [], glass: [] })); assert.equal(flat, first); assert.deepEqual(flat.bent, [seen]);
 });

@@ -1,7 +1,7 @@
 // What the customer can put right on the Rooms page, and that the 3D flat and the request follow it.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cutOff, doubtNames, doubts, guessed, question, settle } from '../journey/instant/doubts.js';
+import { cutOff, doubtNames, doubts, guessed, looksPart, question, settle } from '../journey/instant/doubts.js';
 import { addDoor, addWindow, boxRoom, cutRoom, joinRooms, linkRooms, needed, resize, setMainDoor, setWide } from '../journey/instant/edit.js';
 import { buildWalls } from '../journey/instant/layout.js';
 import { confirmed } from '../journey/instant/confirmed.js';
@@ -47,8 +47,8 @@ test('the request carries added openings and none of the page notes', () => {
 });
 
 test('the bedroom count is asked only when it differs from the usual one, and nothing is added for it', () => {
-  const beds = (f) => doubts(f).filter((d) => d.what === 'beds').length, f = flat(); assert.equal(beds(f), 0, 'no size picked, no count to compare'); f.size = '2-room'; assert.equal(beds(f), 0); f.size = '4-room'; assert.equal(beds(f), 1); assert.match(question(f, doubts(f)[0]).text, /usually has 3 bedrooms. We found 1 bedroom/);
-  const rooms = f.rooms.length; settle(f, doubts(f)[0]); assert.equal(beds(f), 0); assert.equal(f.rooms.length, rooms); f.rooms[1].kind = 'bedroom'; assert.equal(beds(f), 1, 'another count is asked again');
+  const ask = (f) => doubts(f).find((d) => d.what === 'beds'), beds = (f) => doubts(f).filter((d) => d.what === 'beds').length, f = flat(); assert.equal(beds(f), 0, 'no size picked, no count to compare'); f.size = '2-room'; assert.equal(beds(f), 0); f.size = '4-room'; assert.equal(beds(f), 1); assert.match(question(f, ask(f)).text, /usually has 3 bedrooms. We found 1 bedroom/);
+  const rooms = f.rooms.length; settle(f, ask(f)); assert.equal(beds(f), 0); assert.equal(f.rooms.length, rooms); f.rooms[1].kind = 'bedroom'; assert.equal(beds(f), 1, 'another count is asked again');
   const g = flat(); g.size = '5-room'; for (const k of [4, 5, 6]) g.rooms.push(room('r' + k * 2, 'bedroom', [9000 * k, 0, 9000 * k + 3000, 3000])); assert.equal(beds(g), 0, 'a three-generation flat has four');
 });
 
@@ -98,4 +98,9 @@ test('a passage as wide as its way into the living room stays open: no wall abov
   const f = { sqm: 40, mmPerPx: 10, rooms: [room('r1', 'living', [4100, 0, 8000, 6000]), room('r2', 'hall', [0, 0, 4000, 1200]), room('r3', 'main', [0, 1300, 4000, 6000])], openings: [{ a: 'out', b: 'r1', dir: 'x', at: 6050, from: 5000, to: 5950 }, { a: 'r2', b: 'r1', dir: 'y', at: 4050, from: 10, to: 1190 }, { a: 'r2', b: 'r3', dir: 'x', at: 1250, from: 1000, to: 1850 }], windows: [] };
   assert.ok(wallAt(f, 4050, 600, 2400)); linkRooms(f); assert.ok(!wallAt(f, 4050, 600, 2400)); assert.equal(f.openings[2].wide, undefined);
   setWide(f, f.openings[1], false); linkRooms(f); assert.equal(f.openings[1].wide, false, 'a door the customer asked for stays'); assert.ok(wallAt(f, 4050, 600, 2400));
+});
+
+test('one room taken for the whole flat is asked about first', () => {
+  const f = { ...flat(), size: '2-room', walls: 120 }; assert.ok(!looksPart(f)); assert.ok(looksPart({ ...f, walls: 800 }), 'walls as thick as a room'); assert.ok(looksPart({ ...f, size: '4-room' }), 'four rooms are no 4-room flat');
+  f.rooms[1].area = 40; assert.ok(looksPart(f), 'a kitchen of 40 square metres'); assert.equal(doubts(f)[0].what, 'part'); assert.ok(question(f, doubts(f)[0]).no); settle(f, doubts(f)[0]); assert.ok(!doubts(f).some((d) => d.what === 'part'));
 });

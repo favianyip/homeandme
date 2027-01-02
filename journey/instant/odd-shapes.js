@@ -94,15 +94,41 @@ function blocks(free, c, W, H, mm) {
   return got.map((q) => [x0 + q[0] * step, y0 + q[1] * step, x0 + q[2] * step, y0 + q[3] * step].map((v) => Math.round(v * mm)));
 }
 
+/** Every grey or black stroke (dark), and those thick enough for a wall (wall). */
+function solidInk(rgba, W, H, mm) {
+  const dark = new Uint8Array(W * H), r = Math.max(1, 28 / mm); for (let p = 0; p < W * H; p++) dark[p] = rgba[p * 4] * 0.3 + rgba[p * 4 + 1] * 0.59 + rgba[p * 4 + 2] * 0.11 < 165 && Math.max(rgba[p * 4], rgba[p * 4 + 1], rgba[p * 4 + 2]) - Math.min(rgba[p * 4], rgba[p * 4 + 1], rgba[p * 4 + 2]) < 24 ? 1 : 0;
+  return { dark, wall: within(within(dark, W, H, r, 0, 0), W, H, r, 1, 1) };
+}
+/** The share of the walls in the picture that stand away from every room: a second home beside the one that was read, or most of this one. */
+function strays({ wall }, W, H, flat) {
+  const mm = flat.mmPerPx, at = new Uint8Array(W * H), side = (v, most) => Math.max(0, Math.min(most, Math.round(v / mm))); let all = 0, away = 0;
+  for (const r of flat.rooms) for (const q of r.rects) for (let y = side(q[1] - 600, H); y < side(q[3] + 600, H); y++) at.fill(1, y * W + side(q[0] - 600, W), y * W + side(q[2] + 600, W));
+  for (let p = 0; p < wall.length; p++) if (wall[p]) { all++; if (!at[p]) away++; }
+  return all ? +(away / all).toFixed(2) : 0;
+}
+
+/** Was the picture cut through the flat? Then walls end on one straight side of the drawing with open space between them, and nothing closes that side: no wall, no window. */
+function cutOpen({ wall }, rgba, W, H, mm) {
+  const tone = (x, y) => { const p = (Math.max(0, Math.min(H - 1, y)) * W + Math.max(0, Math.min(W - 1, x))) * 4; return rgba[p] * 0.3 + rgba[p + 1] * 0.59 + rgba[p + 2] * 0.11; };
+  const { lab, list } = pieces(wall, W, H), long = list.map((c) => c && Math.max(c.x1 - c.x0, c.y1 - c.y0) * mm > 700), is = (x, y) => x >= 0 && y >= 0 && x < W && y < H && long[lab[y * W + x]], of = list.filter((c, i) => c && long[i]); if (!of.length) return false;
+  const px = (v) => Math.max(1, Math.round(v / mm)), box = [Math.min(...of.map((c) => c.x0)), Math.min(...of.map((c) => c.y0)), Math.max(...of.map((c) => c.x1)), Math.max(...of.map((c) => c.y1))];
+  return [[0, 1], [1, 1], [0, -1], [1, -1]].some(([k, way]) => {   // along x or along y, seen from the low or the high side
+    const end = way > 0 ? box[1 - k] : box[3 - k], at = (t, deep) => (k ? [end + way * deep, t] : [t, end + way * deep]), runs = [];
+    for (let t = box[k], from = -1; t <= box[k + 2] + 1; t++) { let on = false; for (let d = 0; d < px(70) && !on; d++) on = is(...at(t, d)); if (on && from < 0) from = t; if (!on && from >= 0) { runs.push([from, t]); from = -1; } }
+    const stub = ([a, b]) => { if ((b - a) * mm > 600) return false; const m = (a + b) >> 1; let n = 0; for (let d = 0; d < px(700); d++) if (is(...at(m, d))) n++; return n > px(700) * 0.9; };
+    return runs.some((r, i) => { const q = runs[i + 1]; if (!q || (q[0] - r[1]) * mm < 1500 || !stub(r) || !stub(q)) return false; let shut = 0, all = 0; for (let t = r[1] + px(60); t < q[0] - px(60); t += px(60)) { all++; for (let d = -px(100); d < px(600); d++) if (tone(...at(t, d)) + 10 < Math.min(tone(...at(t, d - 4)), tone(...at(t, d + 4)))) { shut++; break; }   // any line, a pale window too
+      } return shut < all * 0.3; });
+  });
+}
+
 /** Floor inside the outer walls that no room covers: { box, at, rects } in mm, at being a point on that floor and rects its shape. It has lines nearly all round, and walls or rooms for more than half. Where
  *  floors are coloured, white is a pipe shaft, a ledge or furniture. */
-function bare({ out, ink }, rgba, W, H, flat, near) {
-  const mm = flat.mmPerPx, room = new Uint8Array(W * H), dark = new Uint8Array(W * H), DEEP = 320, list = [];
+function bare({ out, ink }, { dark, wall }, rgba, W, H, flat, near) {
+  const mm = flat.mmPerPx, room = new Uint8Array(W * H), DEEP = 320, list = [];
   const tint = (q) => { let n = 0, all = 0; for (let y = Math.max(0, Math.round(q[1] / mm)); y < Math.min(H, q[3] / mm); y += 2) for (let x = Math.max(0, Math.round(q[0] / mm)); x < Math.min(W, q[2] / mm); x += 2) { all++; n += ink[y * W + x]; } return n / (all || 1); }, shades = flat.rooms.map((r) => tint(r.rects[0])).sort((a, b) => a - b), tinted = shades[shades.length >> 1] > 0.5;
   const inside = (x, y) => flat.rooms.some((r) => r.rects.some((q) => reach(q, x, y) < 200)), swings = flat.openings.filter((o) => o.a === 'out' || o.b === 'out').flatMap((o) => { const m = (o.from + o.to) / 2, side = [1, -1].map((s) => (o.dir === 'x' ? [m, o.at + s * 500] : [o.at + s * 500, m])), free = side.filter((q) => !inside(...q)); return free.length === 1 ? free : []; });   // where the gate swings, in front of the main door
   for (const r of flat.rooms) for (const q of r.rects) for (let y = Math.max(0, Math.floor(q[1] / mm)); y < Math.min(H, q[3] / mm); y++) room.fill(1, y * W + Math.max(0, Math.floor(q[0] / mm)), y * W + Math.min(W, Math.ceil(q[2] / mm)));
-  for (let p = 0; p < W * H; p++) dark[p] = rgba[p * 4] * 0.3 + rgba[p * 4 + 1] * 0.59 + rgba[p * 4 + 2] * 0.11 < 165 && Math.max(rgba[p * 4], rgba[p * 4 + 1], rgba[p * 4 + 2]) - Math.min(rgba[p * 4], rgba[p * 4 + 1], rgba[p * 4 + 2]) < 24 ? 1 : 0;
-  const wall = within(within(dark, W, H, Math.max(1, 28 / mm), 0, 0), W, H, Math.max(1, 28 / mm), 1, 1), stop = new Uint8Array(W * H); for (let p = 0; p < W * H; p++) stop[p] = out[p] || room[p] || wall[p] ? 1 : 0;
+  const stop = new Uint8Array(W * H); for (let p = 0; p < W * H; p++) stop[p] = out[p] || room[p] || wall[p] ? 1 : 0;
   const { lab, list: parts } = pieces(within(stop, W, H, DEEP / mm, 1, 0), W, H), far = Math.round((DEEP + 260) / mm);
   for (const c of parts.slice(1)) {
     const k = DEEP / mm, box = [(c.x0 - k) * mm, (c.y0 - k) * mm, (c.x1 + k) * mm, (c.y1 + k) * mm]; if ((box[2] - box[0]) * (box[3] - box[1]) < 1.2e6 || !near(box) || ((box[2] - box[0]) * (box[3] - box[1]) < 3e6 && swings.some(([x, y]) => reach(box, x, y) === 0))) continue;
@@ -123,13 +149,13 @@ function joined(list) {
   return got;
 }
 
-/** What to ask about: bent, slanted or round outer walls as { box, line }, and unread, floor inside the outer walls that no room covers, as { box, at, rects }. All in mm.
+/** What to ask about: bent, slanted or round outer walls as { box, line }, and unread, floor inside the outer walls that no room covers, as { box, at, rects }. All in mm. strays: the share of the walls that no room is near. cut: the picture was cut through the flat.
  *  words: what is printed, { t, x, y } in pixels; an air-con ledge is not floor. */
 export function oddShapes(rgba, W, H, flat, words = []) {
-  const near = (b) => flat.rooms.some((r) => r.rects.some((q) => Math.max(q[0] - b[2], b[0] - q[2], q[1] - b[3], b[1] - q[3]) < 500)), sheet = paper(rgba, W, H, flat), bent = slants(sheet, W, H, flat);
+  const near = (b) => flat.rooms.some((r) => r.rects.some((q) => Math.max(q[0] - b[2], b[0] - q[2], q[1] - b[3], b[1] - q[3]) < 500)), sheet = paper(rgba, W, H, flat), strokes = solidInk(rgba, W, H, flat.mmPerPx), bent = slants(sheet, W, H, flat);
   // once more with the gaps in the outer wall closed: the paper often runs into the flat, through thin lines or an entrance drawn without a door
-  const shut = paper(rgba, W, H, flat, GAP / flat.mmPerPx), apart = (a, b) => Math.min(a[2], b[2]) < Math.max(a[0], b[0]) - 300 || Math.min(a[3], b[3]) < Math.max(a[1], b[1]) - 300, unread = bare(sheet, rgba, W, H, flat, near);
+  const shut = paper(rgba, W, H, flat, GAP / flat.mmPerPx), apart = (a, b) => Math.min(a[2], b[2]) < Math.max(a[0], b[0]) - 300 || Math.min(a[3], b[3]) < Math.max(a[1], b[1]) - 300, unread = bare(sheet, strokes, rgba, W, H, flat, near);
   for (const b of slants(shut, W, H, flat)) if (bent.every((o) => apart(o.box, b.box))) bent.push(b);
-  for (const q of bare(shut, rgba, W, H, flat, near)) if (!unread.some((o) => q.at[0] > o.box[0] && q.at[0] < o.box[2] && q.at[1] > o.box[1] && q.at[1] < o.box[3])) unread.push(q);
-  return { bent: joined(bent), unread: unread.filter((q) => !words.some((w) => /LEDGE|AIR-?\s?CON/i.test(w.t) && reach(q.box, w.x * flat.mmPerPx, w.y * flat.mmPerPx) < 400)) };
+  for (const q of bare(shut, strokes, rgba, W, H, flat, near)) if (!unread.some((o) => q.at[0] > o.box[0] && q.at[0] < o.box[2] && q.at[1] > o.box[1] && q.at[1] < o.box[3])) unread.push(q);
+  return { strays: strays(strokes, W, H, flat), cut: cutOpen(strokes, rgba, W, H, flat.mmPerPx), bent: joined(bent), unread: unread.filter((q) => !words.some((w) => /LEDGE|AIR-?\s?CON/i.test(w.t) && reach(q.box, w.x * flat.mmPerPx, w.y * flat.mmPerPx) < 400)) };
 }

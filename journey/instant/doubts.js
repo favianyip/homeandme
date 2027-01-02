@@ -24,9 +24,16 @@ export const kindsLacking = (flat) => [['living'], ['kitchen'], ['bath'], BEDS].
  *  flat has were not found. span: width and height of the picture in mm. */
 export function cutOff(flat, span) { return kindsLacking(flat) || flat.rooms.some((r) => edgesOf(r.rects).some((e) => e.to - e.from > 900 && Math.min(e.at, span[e.dir === 'x' ? 1 : 0] - e.at) < 60)); }
 
-/** Every open question, rooms first: { what: 'bent' | 'beds' | 'lost' | 'unread' | 'room' | 'dark' | 'door' | 'window', why, room } or { ..., at: place in its list }. */
+/** Rooms of a whole flat at the least, by the size the customer picked, and the largest that each room is ever built, in square metres. */
+const FEWEST = { '2-room': 3, '3-room': 4, '4-room': 5, '5-room': 5, Executive: 5 }, LARGEST = { main: 30, bedroom: 24, kitchen: 26, bath: 10, yard: 12, shelter: 6 };
+/** Can this be only a piece of a flat, such as one room taken for all of it, or more than one flat? Spread over the whole floor area, a piece gets walls or rooms far too
+ *  large, or too few rooms. Two homes have two kitchens, or leave many walls with no room beside them. */
+export const looksPart = (flat) => !flat.whole && (flat.walls > 450 || flat.strays > 0.2 || flat.cut || ['living', 'kitchen'].some((k) => flat.rooms.filter((r) => r.kind === k).length > 1) || flat.rooms.length < (FEWEST[flat.size] || 3) || flat.rooms.some((r) => r.area > (LARGEST[r.kind] || Infinity)));
+
+/** Every open question, rooms first: { what: 'part' | 'bent' | 'beds' | 'lost' | 'unread' | 'room' | 'dark' | 'door' | 'window', why, room } or { ..., at: place in its list }. */
 export function doubts(flat) {
   const kind = (id) => (flat.rooms.find((r) => r.id === id) || {}).kind, list = [], next = (r) => flat.openings.filter((o) => o.a === r.id || o.b === r.id).map((o) => kind(o.a === r.id ? o.b : o.a));
+  if (looksPart(flat)) list.push({ what: 'part' });
   (flat.bent || []).forEach((q, at) => list.push({ what: 'bent', at }));   // rooms are made of straight pieces: a slanted or round wall cannot be shown
   if (bedrooms(flat)) list.push({ what: 'beds' });
   (flat.lost || []).forEach((m, at) => { if (!flat.rooms.some((r) => inside(r, m.x, m.y))) list.push({ what: 'lost', at }); });
@@ -47,7 +54,7 @@ const drawable = (flat, d) => !!drawBent(structuredClone(flat), flat.bent[d.at])
 export function showStraight(flat, d) { (flat.straight ??= []).push(...flat.bent.splice(d.at, 1)); }
 /** The customer says it is as shown, or for a slanted or round wall: draw it as it is. */
 export function settle(flat, d) {
-  if (d.what === 'beds') flat.beds = bedrooms(flat)?.found; else if (d.what === 'bent') { if (drawBent(flat, flat.bent[d.at])) flat.bent.splice(d.at, 1); else showStraight(flat, d); } else if (['lost', 'unread'].includes(d.what)) flat[d.what].splice(d.at, 1);
+  if (d.what === 'part') flat.whole = true; else if (d.what === 'beds') flat.beds = bedrooms(flat)?.found; else if (d.what === 'bent') { if (drawBent(flat, flat.bent[d.at])) flat.bent.splice(d.at, 1); else showStraight(flat, d); } else if (['lost', 'unread'].includes(d.what)) flat[d.what].splice(d.at, 1);
   else if (d.what === 'door') delete flat.openings[d.at].unsure; else if (d.what === 'window') delete flat.windows[d.at].unsure; else { const r = flat.rooms.find((q) => q.id === d.room); if (d.what === 'dark') r.dark = true; else { r.sure = true; delete r.unsure; } }
 }
 
@@ -57,6 +64,7 @@ const ROOMS = { again: 'It took us a second look at your plan to find this', two
 /** The question in words: { text, yes, no, move }. no and move are left out where they make no sense. */
 export function question(flat, d) {
   const name = (id) => (id === 'out' ? 'outside' : 'the ' + KINDS[(flat.rooms.find((r) => r.id === id) || {}).kind || 'living'].toLowerCase());
+  if (d.what === 'part') return { text: 'The rooms or walls we read have sizes that do not fit a whole flat. Do the coloured rooms cover all of your flat, and nothing else?', yes: 'Yes, all of it', no: 'No, choose again', team: true };
   if (d.what === 'beds') { const { found, usual } = bedrooms(flat), n = (c) => `${c || 'no'} bedroom${c === 1 ? '' : 's'}`; return { text: `A ${flat.size} flat usually has ${n(usual)}. We found ${n(found)}. Is that right?`, yes: `Yes, ${n(found)}`, no: 'No, correct it', team: true }; }
   if (d.what === 'lost') return { text: `Your plan names a ${KINDS[flat.lost[d.at].kind].toLowerCase()} at the circle, but we found no room there. Is it part of your flat?`, yes: 'No, it is not', no: 'Yes, add it', team: true };
   if (d.what === 'unread') return { text: 'We could not read the part of your plan in the dashed box. Is it floor inside your flat?', yes: 'No, it is not', no: 'Yes, add it as a room', team: true };

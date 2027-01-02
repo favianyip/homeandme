@@ -83,6 +83,8 @@ test('the floor area printed above a plan is read for that plan only, also from 
   assert.equal(printedArea(words, box(600, 500)), 0); assert.equal(printedArea(line('LIVING 3000', 100, 80), box(100, 100)), 0);
 });
 
+test('a straight plan with grey walls is not pulled crooked', () => { const { rgba, W, H } = sample(30000).pic; assert.equal(straighten(rgba, W, H), null); });
+
 test('a coloured brochure plan is never cleaned like a photo', () => {
   const W = 300, H = 300, pic = new Uint8ClampedArray(W * H * 4).fill(255);
   for (let y = 60; y < 240; y++) for (let x = 40; x < 260; x++) pic.set(x < 46 || x > 253 || y < 66 || y > 233 ? [20, 20, 20, 255] : [190, 178, 155, 255], (y * W + x) * 4);
