@@ -321,7 +321,7 @@ export function addNamedRooms(flat, gray, W, H, M, mm, marks) {
   for (const m of marks) if (m.kind !== 'air' && !roomAt(flat, m.x * mm, m.y * mm)) {
     const box = [170, 205].reduce((got, most) => got || growRoom(flat, dark(most), m.x * mm, m.y * mm, mm, [(W - 2 * M) * mm, (H - 2 * M) * mm], m.kind === 'bath' ? 1.7 : 0.9), null);   // lines are paler on a photo
     if (!box) continue;
-    addRoom(flat, box, m.kind);
+    addRoom(flat, [box], m.kind);
   }
 }
 
