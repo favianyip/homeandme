@@ -431,7 +431,7 @@ function findGaps(rooms, wall, W, H, mm) {
 /** Shared wall lines: every straight stretch of room edge votes for a coordinate. */
 function snapLines(rooms, W, H, mm, vertical, solid) {
   const px = (v) => v / mm, N = vertical ? W : H, M = vertical ? H : W;
-  const start = new Float64Array(N + 1), stop = new Float64Array(N + 1), need = px(280), round = solid && px(52) >= 2 ? Math.floor(px(52)) : 0;   // the corners of a solid wall are rounded off
+  const start = new Float64Array(N + 1), stop = new Float64Array(N + 1), need = px(280), round = solid && px(52) >= 2 ? Math.floor(px(52)) : 0;   // the corners of a solid wall are rounded off. solid: 1 for each spot of wall
   const dn = vertical ? 1 : W, dm = vertical ? W : 1;
   for (let n = 0; n <= N; n++) {
     let run = 0, kind = 0;
@@ -439,7 +439,7 @@ function snapLines(rooms, W, H, mm, vertical, solid) {
       let k = 0;
       if (m < M) { const i = n * dn + m * dm, p = n > 0 ? rooms[i - dn] : 0, q = n < N ? rooms[i] : 0; if (p !== q) k = q && !p ? 1 : p && !q ? 2 : p && q ? 3 : 0; }
       if (k && k === kind) { run++; continue; }
-      if (kind && run < need && run + 2 * round >= need) {
+      if (kind && run < need && run + 2 * round >= need && (kind === 3 || [1, 2].some((o) => solid[(kind === 1 ? n - o : n + o - 1) * dn + (m - (run >> 1)) * dm]))) {   // along a wall, not where a yard lies open
         const side = (b, d) => {
           let k = 0; for (; k < round; k++) { const t = b + d * k; if (t < 0 || t >= M) break; let met = false; for (const o of round < 3 ? [-1, 1] : [-2, -1, 1, 2]) { const i = (n + o) * dn + t * dm, p = n + o > 0 && n + o <= N ? rooms[i - dn] : 0, q = n + o >= 0 && n + o < N ? rooms[i] : 0; if (p !== q && (q && !p ? 1 : p && !q ? 2 : 3) === kind) { met = true; break; } } if (!met) break; }
           return k;
@@ -468,7 +468,7 @@ function snapLines(rooms, W, H, mm, vertical, solid) {
 }
 
 /** Straight-edged rooms on a shared grid of wall lines. cells[j][i] = room id or 0. */
-function squareUp(all, labels, ids, W, H, mm, solid = false) {
+function squareUp(all, labels, ids, W, H, mm, solid = null) {
   const own = new Uint8Array(labels), rooms = all.slice(), tally = new Int32Array(labels); for (const l of ids) own[l] = 1; for (let i = 0; i < rooms.length; i++) if (!own[rooms[i]]) rooms[i] = 0;
   const xs = snapLines(rooms, W, H, mm, true, solid), ys = snapLines(rooms, W, H, mm, false, solid), cells = [];
   for (let j = 0; j + 1 < ys.length; j++) {
@@ -720,7 +720,7 @@ export function readPlan(rgba, W, H, { sqm = 90, words = [], trace = null } = {}
 
 function finish(r, g, M, words, marks, rgba, W0, H0) {
   const { W, H } = r, mm = scaleOf(r);
-  const grid = squareUp(r.cut.rooms, r.cut.labels, r.ids, W, H, r.mm, r.way === 'solid');
+  const grid = squareUp(r.cut.rooms, r.cut.labels, r.ids, W, H, r.mm, r.way === 'solid' && r.wall);
   const flat = { format: FORMAT, ok: true, sqm: r.sqm, way: r.way, ways: !!r.ways, score: +r.score.toFixed(1), mmPerPx: mm, origin: [M, M], rooms: [], openings: [], windows: [] };
   const X = grid.xs.map((v) => Math.round((v - M) * mm)), Y = grid.ys.map((v) => Math.round((v - M) * mm));
   const byId = new Map();

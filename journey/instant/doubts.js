@@ -83,6 +83,8 @@ export function takeNames(flat, marks) {
   for (const r of flat.rooms) { const said = new Set(marks.filter((m) => m.kind !== 'air' && inside(r, m.x, m.y)).map((m) => m.kind)), [kind] = said; if (said.size === 1 && kind !== r.kind && !(kind === 'bedroom' && r.kind === 'main') && !(['shelter', 'store'].includes(kind) && ['shelter', 'store'].includes(r.kind))) r.kind = kind; }
 }
 
+/** Whole words that stand on a plan without naming a room. */
+const KNOWN = /^(AIR|C?ON|LEDGE|SUGGESTED|PARTITION|STUDY|DRY|WET|OPTIONAL|ENTRANCE|ENTRY|FOYER|LOBBY|WARDROBE|FRIDGE|DUCT|RISER|ONLY)$/;
 /** What the reader makes of the printed names: a room without one, or with two, may have the wrong borders. marks: { kind, x, y } in mm. all: a name can
  *  be expected in every room. Without that only what was read counts, and a kitchen named in the living room can be a dry kitchen.
  *  bits: what is left of words that gave no name, { t, x, y }: three capitals together, away from every name, may be a name that a door or a wall runs through. DINING stands beside LIVING. */
@@ -94,7 +96,7 @@ export function doubtNames(flat, marks, all = true, bits = []) {
     const twice = here.some((m, i) => [...BEDS, 'bath'].includes(m.kind) && here.slice(i + 1).some((o) => o.kind === m.kind && Math.hypot(o.x - m.x, o.y - m.y) > 1300));
     const dry = !all && said.size === 2 && said.has('living') && said.has('kitchen');
     if ((said.size > 1 && !dry) || twice) r.unsure = 'two'; else if (all && !said.size && r.kind !== 'hall') r.unsure = 'unnamed'; else if (said.size && !said.has(r.kind) && !(!all && said.has('bedroom') && r.kind === 'main')) r.unsure = 'other'; else if (said.size) r.said = true;
-    const rest = bits.filter((b) => /^(?!AIR$|C?ON$)[A-Z]+$/.test(b.t) && inside(r, b.x, b.y) && marks.every((m) => Math.hypot(m.x - b.x, m.y - b.y) > 1200 && !(m.kind === 'living' && Math.abs(m.y - b.y) < 250))); if (!r.unsure && rest.some((b) => rest.reduce((n, o) => n + (Math.hypot(o.x - b.x, o.y - b.y) < 1000 ? o.t.length : 0), 0) > 2)) r.unsure = 'letters';
+    const rest = bits.filter((b) => /^[A-Z]+$/.test(b.t) && !KNOWN.test(b.t) && inside(r, b.x, b.y) && marks.every((m) => Math.hypot(m.x - b.x, m.y - b.y) > 1200 && !(m.kind === 'living' && Math.abs(m.y - b.y) < 250))); if (!r.unsure && rest.some((b) => rest.reduce((n, o) => n + (Math.hypot(o.x - b.x, o.y - b.y) < 1000 ? o.t.length : 0), 0) > 2)) r.unsure = 'letters';
   }
   // the edge of an air-con ledge runs along the wall like the lines of a window
   if (all) for (const w of flat.windows) for (const m of marks) if (m.kind === 'air') { const [across, along] = w.dir === 'x' ? [m.y, m.x] : [m.x, m.y], far = (across - w.at) * w.out; if (far > 0 && far < 1600 && along > w.from - 600 && along < w.to + 600) w.unsure = true; }
