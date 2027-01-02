@@ -11,7 +11,7 @@ const JOBS = {
   /** What the rooms cannot hold: slanted or round walls, and floor no room covers. Looked for on the plan with its letters, because parts of a slanted line are easily taken for letters. */
   odd: (rgba, W, H, { flat, words }) => oddShapes(rgba, W, H, flat, words),
   /** The rooms once more, with a square corner or a straight wall in place of every slanted or round one. */
-  again(rgba, W, H, { bent, mm, ...options }) { const glass = squareOff(rgba, W, H, bent, mm); return { ...readPlan(rgba, W, H, options), glass }; },
+  again(rgba, W, H, { bent, mm, ...options }) { squareOff(rgba, W, H, bent, mm); return readPlan(rgba, W, H, options); },
   /** A scan or photo made straight and clean: new pixels, or null when it is fine. */
   straighten: (rgba, W, H) => straighten(rgba, W, H),
   /** The letters alone for the text reader, and the sheet without them: letters are not walls. A coloured plan keeps its letters. */
