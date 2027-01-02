@@ -10,7 +10,7 @@ const SPELL = ['KITCHEN', 'LIVING', 'DINING', 'BEDROOM', 'BATH', 'MASTER', 'TOIL
 const away = (a, b) => { let row = Array.from({ length: b.length + 1 }, (_, j) => j); for (let i = 1; i <= a.length; i++) { const next = [i]; for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] !== b[j - 1])); row = next; } return row[b.length]; };
 /** A word as the text reader saw it, { text, confidence }, put right when it is nearly a room name. Empty when it is only noise. */
 export function spelled({ text, confidence }) {
-  const t = text.toUpperCase().replace(/[^A-Z]/g, ''); if (/^W+[CGE]+$/.test(t)) return 'WC'; if (/^(.?ATH|BAT?.?)$/.test(t)) return 'BATH'; if (/^MA[IL1]?N$/.test(t)) return 'MAIN'; if (/^BEDR/.test(t)) return 'BEDROOM';
+  const t = text.toUpperCase().replace(/[^A-Z]/g, ''); if (/^W+[CGE]+$/.test(t)) return 'WC'; if (/^(.?ATH|BAT?.?)$/.test(t) || /^.{0,3}H\s?\/$/i.test(text.trim())) return 'BATH'; if (/^MA[IL1]?N$/.test(t)) return 'MAIN'; if (/^BEDR/.test(t)) return 'BEDROOM';
   const part = t.length < 3 ? [] : SPELL.filter((n) => n !== 'MASTER' && t.length * 2 >= n.length && (n.startsWith(t) || n.endsWith(t))); if (part.length === 1) return part[0];   // a door or a wall hides the rest
   const near = t.length < 4 ? null : SPELL.map((n) => [away(t, n), n]).sort((a, b) => a[0] - b[0])[0];
   return near && near[0] <= near[1].length / 3.4 ? near[1] : confidence > 40 ? text : '';
