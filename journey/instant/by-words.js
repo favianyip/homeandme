@@ -162,7 +162,11 @@ export function readGate(flat, sheet, ...rest) {
   }
   if (!best) return false; const { room, past, s, i, at, from, to, dir } = best;
   if (past && past.room !== room) flat.rooms = flat.rooms.filter((q) => q !== past.room);
-  else if (past) { room.rects = clip(room.rects, i, at, s, from, to); room.area = +size(room.rects).toFixed(2); }
+  else if (past) {
+    // a door set back from the front: the floor beside it runs on to the outer wall. Floor deeper than that is the corridor
+    const beyond = clip(room.rects, i, at, -s, -1e6, 1e6), shallow = beyond.every((c) => (s > 0 ? at - c[i] : c[i + 2] - at) < 700), side = !shallow ? [] : beyond.flatMap((c) => [[c[1 - i], Math.min(c[3 - i], from - 60)], [Math.max(c[1 - i], to + 60), c[3 - i]]].filter(([a, b]) => b - a > 400).map(([a, b]) => (i ? [a, c[1], b, c[3]] : [c[0], a, c[2], b]).map(Math.round)));
+    room.rects = mainPart([...clip(room.rects, i, at, s, from, to), ...side]); room.area = +size(room.rects).toFixed(2);
+  }
   const mid = (from + to) / 2, here = (o) => (o.dir === dir ? Math.abs(o.at - at) < 450 && Math.min(o.to, to) - Math.max(o.from, from) > 100 : o.at > from - 200 && o.at < to + 200 && Math.abs((o.from + o.to) / 2 - at) < to - from);
   flat.openings = flat.openings.filter((o) => o.a !== 'out' && o.b !== 'out' && !here(o) && [o.a, o.b].every((id) => flat.rooms.some((q) => q.id === id))); flat.windows = flat.windows.filter((w) => !here(w) && flat.rooms.some((q) => q.id === w.room));
   flat.openings.push({ a: 'out', b: room.id, dir, at: Math.round(at), from: Math.round(from), to: Math.round(to) }); return true;
@@ -318,8 +322,9 @@ export function addNamedRooms(flat, gray, W, H, M, mm, marks) {
 }
 
 /** Windows on a sheet with printed names: where the outer wall is drawn with a pane between its two lines, or with panes that swing out.
- *  leaves: small swings. A living room or a bedroom with no such place keeps a likely one, marked unsure. */
-export function readSheetWindows(flat, ink, M, mm, leaves = []) {
+ *  leaves: small swings. grey: how light the sheet is at a place; on a small picture the lines of a window touch, yet each is darker than
+ *  the paper between them. A living room or a bedroom with no such place keeps a likely one, marked unsure. */
+export function readSheetWindows(flat, ink, grey, M, mm, leaves = []) {
   const step = 50, beyond = behind(flat), seen = flat.windows; flat.windows = [];
   for (const room of flat.rooms) {
     const found = [], maybe = [], lit = ['living', 'main', 'bedroom'].includes(room.kind), ways = flat.openings.filter((o) => o.a === room.id || o.b === room.id); for (const e of edgesOf(room.rects)) {
@@ -330,9 +335,12 @@ export function readSheetWindows(flat, ink, M, mm, leaves = []) {
       const leaf = (t) => ways.some((o) => o.dir !== e.dir && Math.abs(o.at - t) < 1e4 && besideDoor({ dir: e.dir, at: e.at, from: t, to: t }, o));
       let from = null, last = null; const end = () => { if (from !== null && last - from >= 550) put(from, last); from = null; };
       for (let t = e.from + step; t < e.to; t += step) {
-        let lines = 0, solid = 0, n = 0, was = false; for (let o = -140; o <= 330; o += mm / 2) { const now = e.dir === 'x' ? ink(t / mm + M, (e.at + e.out * o) / mm + M) : ink((e.at + e.out * o) / mm + M, t / mm + M); if (now && !was) lines++; was = now; n++; if (now) solid++; }
+        let lines = 0, solid = 0, n = 0, top = 0, dip = 255; for (let o = -140; o <= 330; o += mm / 2) {
+          const at = e.dir === 'x' ? [t / mm + M, (e.at + e.out * o) / mm + M] : [(e.at + e.out * o) / mm + M, t / mm + M], v = grey(...at); n++; if (ink(...at)) solid++;
+          if (dip < 255 ? v > dip + 20 : false) { lines++; dip = 255; top = v; } else if (v < top - 20 && v < 205) dip = Math.min(dip, v); else top = Math.max(top, v);
+        }
         const open = solid < n * 0.5 && !leaf(t) && !beyond(e.dir, e.at, t, e.out, room.id) && !flat.openings.some((o) => o.dir === e.dir && Math.abs(o.at - e.at) < 450 && t > o.from - 100 && t < o.to + 100), pane = open && lines > 2; free.push(open && lines ? solid / n : -9);
-        if (pane) { if (from === null) from = t; last = t; } else if (from !== null && t - last > 200) end();
+        if (pane) { if (from === null) from = t; last = t; } else if (from !== null && t - last > 360) end();   // a bathroom's high window is drawn with a broken line
       }
       end();
       // panes that swing out stand side by side, with nothing but open air before them

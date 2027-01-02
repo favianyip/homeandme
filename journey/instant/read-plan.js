@@ -665,7 +665,7 @@ export function readPlan(rgba, W, H, { sqm = 90, words = [], trace = null } = {}
     const shut = (q) => q.kind !== 'hall' && !home.openings.some((o) => o.a === q.id || o.b === q.id);
     if (named || (gate && marks.length && home.rooms.some(shut))) readSheetDoors(home, line, ink, M, mm, marks, gate, named && home.way !== 'names' ? null : home.rooms.filter(shut));
     if (home.way === 'names') readFaintDoors(home, ink, M, mm);
-    if (named) readSheetWindows(home, ink, M, mm, home.way === 'names' ? findSwings(sheet(), W2, H2, mm, [330, 700]) : []);
+    if (named) readSheetWindows(home, ink, (x, y) => g2[Math.round(y) * W2 + Math.round(x)], M, mm, home.way === 'names' ? findSwings(sheet(), W2, H2, mm, [330, 700]) : []);
   }
   if (home) { soundDoors(home); oneDoorPerBath(home); if (marks.length) doubtNames(home, marks.map((m) => ({ kind: m.kind, x: m.x * home.mmPerPx, y: m.y * home.mmPerPx }))); } return home || { ok: false, reason: 'no-rooms' };
 }
