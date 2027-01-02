@@ -47,6 +47,10 @@ for (const shape of SHAPES.slice(1)) test(`walls follow the true outline of inve
   let made = 0; for (let seed = 6000; seed < 6008; seed++) { const t = bentFlat(seed, shape); if (!t) continue; made++; const a = faults(plainFlat(seed)), b = faults(t.flat); assert.ok(b.onFloor <= a.onFloor + 2 && b.open <= a.open + 3 && b.thick <= a.thick + 8, `${shape} ${seed} ${JSON.stringify([a, b])}`); } assert.ok(made > 5);
 });
 
+test('no paper-thin leftovers stand in front of a slanted wall', () => {
+  for (const seed of [7005, 7039]) { const t = bentFlat(seed, 'inner'), r = t.flat.rooms.find((q) => q.id === t.room), walls = buildWalls(t.flat), [a, b] = t.path; for (let i = 60; i < 300; i++) { const p = [a[0] + ((b[0] - a[0]) * i) / 360, a[1] + ((b[1] - a[1]) * i) / 360]; for (const y of [4, 8, 12]) if (onFloor(r, p[0], p[1] - y)) assert.ok(!walls.some((w) => w[7] && within([w[7]], p[0], p[1] - y)), `${seed} ${i} ${y}`); } }
+});
+
 test('furniture stays inside the true walls, ways are measured to them, and the 3D model is built', () => {
   const materials = new Proxy({}, { get: () => ({}) }); for (const shape of SHAPES.slice(1)) { const t = bentFlat(6002, shape); if (!t) continue; for (const theme of [1, 2, 3, 4]) { const items = furnish(t.flat, theme); for (const i of items.filter((p) => !p.flat)) { const q = rectOf(i), r = t.flat.rooms.find((k) => k.id === i.room); for (const p of [[q[0] + 2, q[1] + 2], [q[2] - 2, q[1] + 2], [q[2] - 2, q[3] - 2], [q[0] + 2, q[3] - 2]]) assert.ok(onFloor(r, ...p), `${shape} ${theme} ${i.type} stands in a wall`); } assert.ok(walkways(t.flat, items).every((w) => w.walls > 0), 'every room is reached'); if (theme === 1) assert.ok(buildModel(t.flat, items, LOOKS.scandinavian, materials).group.children.length > 5); } }
 });

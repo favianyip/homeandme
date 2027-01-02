@@ -2,7 +2,7 @@
 // this puts the slanted and round ones beside them. A piece that is not a box has its footprint as an eighth value:
 // [x0, y0, x1, y1, z0, z1, kind, [[x, y], ...]], where the first four values are the box around it.
 import { onFloor, outlineOf, outward, patches, wallEdges } from './bends.js';
-import { beside, boxAround, corners, divide, far, long, mix, nearest, triangles, without } from './shapes.js';
+import { beside, boxAround, corners, divide, far, mix, nearest, size, triangles, without } from './shapes.js';
 
 /** The strips along the straight walls of a bent room, `skin` thick. Where a bend begins they stop, and the slanted wall goes on. */
 export function strips(room, skin) {
@@ -35,6 +35,9 @@ function depth(flat, room, o, skin) {
   const i = (o.path.length - 1) >> 1, n = outward(room, o.path[i - (o.path.length % 2)] || o.path[0], o.path[i + 1] || o.path[1]), m = mix(o.path[0], o.path.at(-1), 0.5), reach = (w) => { for (let d = 0; d <= 420; d += 5) if (flat.rooms.some((r) => onFloor(r, m[0] + n[0] * d * w, m[1] + n[1] * d * w))) return d; return null; }, a = reach(-1) ?? 0; return [a, reach(1) ?? Math.max(0, skin - a)];
 }
 
+/** A leftover of cutting, thinner than 1.5 mm: it would stand in front of the real wall as a sheet of paper. */
+const film = (pts) => { const q = boxAround(pts); return size(pts) < 1.5 * Math.hypot(q[2] - q[0], q[3] - q[1]); };
+
 /**
  * boxes: the right-angled walls; cuts: the boxes of the doors and windows in them, [{ kind, box, sill, head, wide }].
  * Gives the same list with the floor of the bends taken out, the slanted and round walls put in, and their own doors and windows opened.
@@ -52,5 +55,5 @@ export function bentWalls(flat, boxes, cuts, { SKIN, DOOR, CEILING }) {
       const keep = (z0, z1, kind) => (Math.min(z1, p.z1) > Math.max(z0, p.z0) ? [{ pts: cut.in, z0: Math.max(z0, p.z0), z1: Math.min(z1, p.z1), kind }] : []), still = c.kind === 'window' ? [...keep(0, c.sill, 'sill'), ...keep(c.head, CEILING, 'over')] : c.wide ? [] : keep(DOOR, CEILING, 'over'); return [...cut.out.map((pts) => ({ ...p, box: undefined, pts })), ...still];
     });
   }
-  const mm = (v) => Math.round(v * 10) / 10; return list.map((p) => p.box || [...boxAround(p.pts).map(mm), p.z0, p.z1, p.kind, p.pts.map((v) => v.map(mm))]);
+  const mm = (v) => Math.round(v * 10) / 10; return list.filter((p) => p.box || !film(p.pts)).map((p) => p.box || [...boxAround(p.pts).map(mm), p.z0, p.z1, p.kind, p.pts.map((v) => v.map(mm))]);
 }
