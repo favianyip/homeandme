@@ -23,6 +23,12 @@ test('words that stand together name one room, and a place outside the flat is n
   assert.deepEqual(marks.map((m) => m.kind), ['main', 'bedroom', 'kitchen', 'bath', 'bath', 'living', 'air']);
 });
 
+test('two bathrooms side by side keep their own names, also when a toilet hides part of one', () => {
+  const baths = (words) => printedRooms(words, 15).filter((m) => m.kind === 'bath').map((m) => Math.round(m.x));
+  assert.deepEqual(baths([at('BATH', 797, 365), at('WC', 723, 387), at('WC', 797, 403)]), [797, 723]);
+  assert.deepEqual(baths([at('WC', 300, 382), at('C', 806, 382), at('C', 500, 100)]), [300, 806]);
+});
+
 test('a name that is nearly right is put right, and noise is dropped', () => {
   for (const [text, want] of [['BEDR00M', 'BEDROOM'], ['KITCHFN/', 'KITCHEN'], ['Wwe', 'WC'], ['8ATH', 'BATH'], ['MAlN', 'MAIN']]) assert.equal(spelled({ text, confidence: 30 }), want);
   assert.equal(spelled({ text: '~=', confidence: 12 }), '');

@@ -12,10 +12,14 @@ const SAME = { 'main-bedroom': 1, 'bath-bath': 1, 'kitchen-dining': 1, 'living-d
 /** Printed room names: { kind, x, y } in pixels. mm: millimetres per pixel. */
 export function printedRooms(words, mm, study = false) {
   const ledge = (w) => words.some((o) => /LEDGE|AIR/i.test(o.t) && Math.abs(o.x - w.x) * mm < 1300 && Math.abs(o.y - w.y) * mm < 500);   // A/C alone is what a door leaves of BATH/WC
-  const marks = []; const all = words.map((w) => ({ t: w.t, kind: kindOf(w.t) || (w.t === 'A/C' && !ledge(w) ? 'bath' : undefined), x: w.x, y: w.y, n: 1, said: [w.t] })).filter((w) => w.kind && (study || w.kind !== 'study'));
+  // a toilet drawn over the W leaves only the C, on the same line as the WC of another bathroom
+  const restOfWc = (w) => w.t === 'C' && words.some((o) => /^W\.?C\.?$/i.test(o.t) && Math.abs(o.y - w.y) * mm < 60);
+  // BATH and WC of one room stand under each other or on one line: those of two bathrooms side by side do neither
+  const together = (o, w) => o.kind !== 'bath' || w.kind !== 'bath' || Math.abs(o.x - w.x) * mm < 450 || Math.abs(o.y - w.y) * mm < 250;
+  const marks = []; const all = words.map((w) => ({ t: w.t, kind: kindOf(w.t) || ((w.t === 'A/C' && !ledge(w)) || restOfWc(w) ? 'bath' : undefined), x: w.x, y: w.y, n: 1, said: [w.t] })).filter((w) => w.kind && (study || w.kind !== 'study'));
   for (const w of all) {
     const far = (o) => Math.hypot(o.x - w.x, o.y - w.y) * mm, air = (o) => o.kind === 'air' || w.kind === 'air'; if (marks.some((o) => o.said.includes(w.t) && far(o) < 400)) continue;
-    const m = marks.filter((o) => !o.said.includes(w.t) && (SAME[o.kind + '-' + w.kind] || SAME[w.kind + '-' + o.kind]) && Math.abs(o.x - w.x) * mm < (air(o) ? 2600 : Math.abs(o.y - w.y) * mm < 200 && (o.kind === 'main' || w.kind === 'main') ? 1600 : 1300) && Math.abs(o.y - w.y) * mm < 560).sort((p, q) => far(p) - far(q))[0];
+    const m = marks.filter((o) => !o.said.includes(w.t) && (SAME[o.kind + '-' + w.kind] || SAME[w.kind + '-' + o.kind]) && together(o, w) && Math.abs(o.x - w.x) * mm < (air(o) ? 2600 : Math.abs(o.y - w.y) * mm < 200 && (o.kind === 'main' || w.kind === 'main') ? 1600 : 1300) && Math.abs(o.y - w.y) * mm < (o.kind === 'bath' ? 900 : 560)).sort((p, q) => far(p) - far(q))[0];
     if (!m) { marks.push({ ...w }); continue; } if (!SAME[m.kind + '-' + w.kind]) m.kind = w.kind; m.x = (m.x * m.n + w.x) / (m.n + 1); m.y = (m.y * m.n + w.y) / (m.n + 1); m.n++; m.said.push(w.t);
   }
   // dining on its own: part of the living room, unless that is printed elsewhere. Older flats have KITCHEN / DINING in one room
