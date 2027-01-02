@@ -27,13 +27,11 @@ Why this way:
 |---|---|---|
 | Format and geometry | `journey/instant/bends.js`, `shapes.js` | done here |
 | 3D walls, furniture, walkways | `bent-walls.js`, `layout.js`, `model.js`, `walkways.js` | done here |
-| Request | `confirmed.js` | done here: carries `bends` and `path`, the format name, and `straight`: walls the customer chose to see straight |
 | Corrections by hand | `edit.js`, `bent-edit.js` | done here: divide, join, box, doors, windows, size |
-| Drawing on the Rooms page | `app.js`, `doubts.js` | to do: show the true outline, and the answer "Show it as drawn" |
-| Plan reader | `odd-shapes.js` | finds the outer line; `drawBent` in `bent-edit.js` turns it into a wall. Not joined up yet |
+| Plan reader | `odd-shapes.js`, `squared.js` | finds the outer line and whether it is wall or glass; where its room is missing, reads the plan again with a square corner in its place. `drawBent` in `bent-edit.js` turns the line into a wall |
+| Rooms page | `app.js`, `doubts.js` | asks "Show it as drawn" or "Show it straight", and offers the designer |
+| Request | `confirmed.js`, `../send.js` | the enquiry service drops all rooms of such a home, so `send.js` leaves them out and says so in the notes; the designer draws it |
 | Picture engine (homeandme-engine) | `bends.py` and others, branch `claude/slanted-walls-20270102` | for trials only; customer homes with bends stop there and go to the designer |
-
-Until all of this is tested together no customer's plan gets a bend, and the page keeps its warning.
 
 ## Limits
 
