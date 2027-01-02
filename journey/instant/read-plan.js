@@ -603,14 +603,14 @@ export function readPlan(rgba, W, H, { sqm = 90, words = [], trace = null } = {}
   const gaps = new Map(), waysAt = (way, mm) => { const key = way.name + mm; if (!gaps.has(key)) gaps.set(key, findWays(wallsAt(way, mm), g2, W2, H2, mm)); return gaps.get(key); };
   // of several readings the one that makes the most sense as a home is kept
   const name = (l) => { const got = l.filter((t) => t.rooms.length > 1).map((t) => (marks.length ? joinUnnamed(t, marks, M) : t)).map((t) => finish(t, g2, M, words, marks, rgba, W, H)).filter(Boolean); for (const f of got) { f.agrees = marks.length ? agreement(f, marks, f.mmPerPx) : 0; f.worth = f.likeness + f.score * 0.3 + f.agrees * 4; if (trace) trace(f); if (!home || f.worth > home.worth) home = f; } };
-  const marks = printed(words, rgba, W, H, sqm), full = () => !marks.length || !!home && home.agrees >= marks.filter((m) => m.kind !== 'air').length - 2;
+  const marks = printed(words, rgba, W, H, sqm), names = marks.filter((m) => m.kind !== 'air').length, full = () => !marks.length || !!home && home.agrees >= names - (names < 6 ? 1 : 2);
   const enough = sqm < 52 ? 9.5 : sqm < 78 ? 17 : 20;   // a full home with every room in a usual place scores this much
   let best = null, home = null;
   if (marks.length) {
     // a sheet with printed names is read by its lines first; each round the rooms found give a better scale
     const first = Math.sqrt((sqm * 1.5e6) / (W * H)), wide = clearSwings(findSwings(sheet(), W2, H2, first, [400, 1300]), sheet(), W2), usual = wide.length > 3 ? 850 / wide.map((d) => d.r).sort((a, b) => a - b)[wide.length >> 1] : first;
     for (const start of [usual, first]) {
-      let mm = start, last = null; if (home && home.agrees >= marks.filter((m) => m.kind !== 'air').length) break;
+      let mm = start, last = null; if (home && home.agrees >= names) break;
       for (let round = 0; round < 5; round++) {
         const r = roomsByLines(g2, wide, W2, H2, M, mm, sqm, marks); if (!r) break; last = r;
         const scale = scaleOf(r); if (Math.abs(scale / mm - 1) < 0.03) break; mm = Math.min(mm * 1.35, Math.max(mm * 0.74, scale));

@@ -97,7 +97,7 @@ export function roomsByLines(g, swings, W, H, M, mm, sqm, marks) {
   const keep = (l) => l && (name[l].length || halls.has(l)) && !dead(l); for (let i = 0; i < rooms.length; i++) { const l = top(lab[i]); if (keep(l)) { rooms[i] = l; count.set(l, (count.get(l) || 0) + 1); } else if (l) beyond[i] = 1; }
   if (count.size < 2) return null;
   // floor under a line that had the same room on both sides
-  for (const [A, B, da, db] of [[H, W, W, 1], [W, H, 1, W]]) for (let a = 0; a < A; a++) for (let b = 1, last = 0, at = 0; b < B; b++) { const l = rooms[a * da + b * db]; if (!l) continue; if (l === last && b - at > 1 && b - at <= thick) for (let t = at + 1; t < b; t++) { const p = a * da + t * db; if (!rooms[p]) { rooms[p] = l; count.set(l, count.get(l) + 1); } } last = l; at = b; }
+  for (const [A, B, da, db] of [[H, W, W, 1], [W, H, 1, W]]) for (let a = 0; a < A; a++) for (let b = 1, last = 0, at = 0; b < B; b++) { const l = rooms[a * da + b * db]; if (!l) continue; if (l === last && b - at > 1 && b - at <= thick + 1) for (let t = at + 1; t < b; t++) { const p = a * da + t * db; if (!rooms[p]) { rooms[p] = l; count.set(l, count.get(l) + 1); } } last = l; at = b; }
   const gaps = [], kind = (l) => (halls.has(l) ? 'hall' : name[l][0].kind), at = (horiz, t, a) => rooms[horiz ? a * W + t : t * W + a];
   // a door leads from the floor on one side of its shut leaf to the floor on the other side
   const beside = (s, side) => { for (const k of [0.5, 0.35, 0.65]) for (let o = 2; o < px(420); o++) { const a = s.a + side * o, l = a > 0 && a < (s.horiz ? H : W) && at(s.horiz, s.t + Math.round(s.turn * s.r * k), a); if (l) return l; } return 0; };
