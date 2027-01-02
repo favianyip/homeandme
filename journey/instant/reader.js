@@ -2,10 +2,12 @@
 import { findPlans, readPlan, toGray, uncoloured } from './read-plan.js';
 import { lettersOnly } from './lettering.js';
 import { straighten } from './straight.js';
+import { oddShapes } from './odd-shapes.js';
 
 const JOBS = {
   find: findPlans,
-  read: readPlan,
+  /** The rooms, and what they cannot hold: slanted or round walls, and floor no room covers. The reader clears the pixels as it works, so they are kept first. */
+  read(rgba, W, H, options) { const kept = Uint8ClampedArray.from(rgba), flat = readPlan(rgba, W, H, options); return flat.ok ? Object.assign(flat, oddShapes(kept, W, H, flat, options.words)) : flat; },
   /** A scan or photo made straight and clean: new pixels, or null when it is fine. */
   straighten: (rgba, W, H) => straighten(rgba, W, H),
   /** The letters alone for the text reader, and the sheet without them: letters are not walls. A coloured plan keeps its letters. */

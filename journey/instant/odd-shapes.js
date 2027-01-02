@@ -1,0 +1,110 @@
+// Home & Me instant design: what straight rooms cannot hold, or do not cover. Rooms are made of upright rectangles, so a slanted or round
+// outer wall comes out straight, and floor the reader found no room for leaves no trace. Both are found here on the picture itself, so the
+// page can ask. Pure functions on pixels and a flat in the "hnm-flat-v1" form.
+import { pieces, within } from './read-plan.js';
+
+const CHORD = 560, BOW = 50, SLOPE = 0.2, LEAST = 620, BULGE = 1700, GAP = 560;   // mm: a piece of wall, how far it may bow, its slope, the length that counts, the flat top of a bay, and half the widest gap in a wall
+const reach = (q, x, y) => Math.hypot(Math.max(q[0] - x, 0, x - q[2]), Math.max(q[1] - y, 0, y - q[3]));
+
+/** The paper around the flat: what is reached from the edge of the picture without crossing a line. With a size, only a disc of that size (px) is let
+ *  through, so gaps in the outer wall do not count. */
+function paper(rgba, W, H, flat, disc = 0) {
+  const mm = flat.mmPerPx, N = W * H, edge = []; for (let x = 0; x < W; x += 3) edge.push(x, N - W + x); for (let y = 0; y < H; y += 3) edge.push(y * W, y * W + W - 1);
+  const mid = [0, 1, 2].map((k) => edge.map((p) => rgba[p * 4 + k]).sort((a, b) => a - b)[edge.length >> 1]), shut = new Uint8Array(N), spots = (q) => { const l = []; for (let y = Math.max(0, Math.round(q[1] / mm)); y <= Math.min(H - 1, q[3] / mm); y++) for (let x = Math.max(0, Math.round(q[0] / mm)); x <= Math.min(W - 1, q[2] / mm); x++) l.push(y * W + x); return l; };
+  for (let p = 0; p < N; p++) if (Math.max(...mid.map((v, k) => Math.abs(rgba[p * 4 + k] - v))) > 26) shut[p] = 1;
+  const ink = Uint8Array.from(shut);
+  const close = (o) => { for (const p of spots(o.dir === 'x' ? [o.from - 30, o.at - 70, o.to + 30, o.at + 70] : [o.at - 70, o.from - 30, o.at + 70, o.to + 30])) shut[p] = 1; };
+  const flood = () => { if (disc) return rolled(shut, W, H, disc); const out = new Uint8Array(N), todo = edge.filter((p) => !shut[p]); for (const p of todo) out[p] = 1; while (todo.length) { const p = todo.pop(), x = p % W; for (const q of [x ? p - 1 : p, x < W - 1 ? p + 1 : p, p - W, p + W]) if (q >= 0 && q < N && !out[q] && !shut[q]) { out[q] = 1; todo.push(q); } } return out; };
+  for (const o of flat.openings) if (o.a === 'out' || o.b === 'out') close(o);
+  // where the paper runs into a room, its windows are closed first, and then the whole room as it was read: a false window may also lie across a slanted corner
+  const wet = (out) => flat.rooms.filter((r) => { const l = r.rects.flatMap(spots); return l.reduce((t, p) => t + out[p], 0) > l.length * 0.3; }); let out = flood(), open = wet(out);
+  if (open.length) { for (const w of flat.windows) if (open.some((r) => r.id === w.room)) close(w); for (const o of flat.openings) if (open.some((r) => r.id === o.a || r.id === o.b)) close(o); out = flood(); open = wet(out); }
+  if (open.length) { for (const r of open) for (const q of r.rects) for (const p of spots(q)) shut[p] = 1; out = flood(); }
+  return { out, ink };
+}
+
+/** Where a disc of r pixels can roll when it comes from outside the picture. */
+function rolled(shut, W, H, r) {
+  const m = Math.ceil(r) + 2, w = W + 2 * m, h = H + 2 * m, ink = new Uint8Array(w * h); for (let y = 0; y < H; y++) ink.set(shut.subarray(y * W, (y + 1) * W), (y + m) * w + m);
+  const free = within(ink, w, h, r, 1, 0), { lab } = pieces(free, w, h), from = lab[0], centre = new Uint8Array(w * h); for (let p = 0; p < lab.length; p++) if (lab[p] === from) centre[p] = 1;
+  const big = within(centre, w, h, r, 1, 1), out = new Uint8Array(W * H); for (let y = 0; y < H; y++) out.set(big.subarray((y + m) * w + m, (y + m) * w + m + W), y * W); return out;
+}
+
+/** The outline of a piece, pixel by pixel, clockwise. */
+function outline(on, W, H, start) {
+  const turn = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]], is = (x, y) => x >= 0 && y >= 0 && x < W && y < H && on[y * W + x], list = []; let [x, y] = start, d = 0;
+  for (let n = 0; n < 8 * (W + H); n++) { list.push([x, y]); let k = 0; for (; k < 8; k++) { const t = (d + 6 + k) % 8; if (is(x + turn[t][0], y + turn[t][1])) { x += turn[t][0]; y += turn[t][1]; d = t; break; } } if (k === 8 || (x === start[0] && y === start[1])) break; }
+  return list;
+}
+
+/** Is there a wall behind this run of the outline? A wall or a window has some depth: two lines, or one thick one. The swing of a gate is a single thin line with no room behind it. Looked at in the middle of the run, away from the post and the leaf. */
+function solid(run, { out, ink }, W, H, flat) {
+  const mm = flat.mmPerPx, room = (p) => flat.rooms.some((r) => r.rects.some((q) => reach(q, (p % W) * mm, ((p / W) | 0) * mm) < 60)); let deep = 0, all = 0; for (let n = 4; n < 9; n++) {
+    const i = Math.round((run.length - 1) * (n / 12)), a = run[Math.max(0, i - 6)], b = run[Math.min(run.length - 1, i + 6)], q = run[i], c = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, side = [-(b[1] - a[1]) / c, (b[0] - a[0]) / c], at = (k) => Math.round(q[1] + side[1] * k) * W + Math.round(q[0] + side[0] * k);
+    let first = -1, last = -1; for (let k = 0; k * mm < 260; k++) { const p = at(k); if (p < 0 || p >= W * H || (k > 4 && out[p])) break; if (ink[p]) { if (first < 0) first = k; last = k; } } all++; const thick = last - first + 1, back = at(Math.round(700 / mm)); if (thick > Math.max(100 / mm, 6) || (thick > Math.max(58 / mm, 4.2) && back >= 0 && back < W * H && room(back))) deep++;
+  }
+  return deep > all * 0.5;
+}
+
+/** The corners of a run of points: no point of the run is further than `off` from the line through them. */
+function corners(run, off) {
+  const a = run[0], b = run[run.length - 1], c = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; let far = 0, at = 0; run.forEach((q, i) => { const d = Math.abs((q[0] - a[0]) * (b[1] - a[1]) - (q[1] - a[1]) * (b[0] - a[0])) / c; if (d > far) { far = d; at = i; } });
+  return far <= off || run.length < 3 ? [a, b] : [...corners(run.slice(0, at + 1), off).slice(0, -1), ...corners(run.slice(at), off)];
+}
+
+/** Slanted and round pieces of the outline of the flat: { box, line } in mm. The line runs along the outer face of the wall. */
+function slants(sheet, W, H, flat) {
+  const mm = flat.mmPerPx, { out, ink } = sheet, drawn = within(ink, W, H, 2.5, 1, 1), fat = Math.max(1.5, 55 / mm), step = Math.max(4, Math.round(CHORD / mm)), found = [];
+  // thin lines that stick out, such as measures, are shaved off; what is left and touches the rooms is the flat
+  const { lab, list } = pieces(within(within(out, W, H, fat, 1, 0), W, H, fat, 1, 1), W, H), mine = new Set(flat.rooms.flatMap((r) => r.rects).map((q) => lab[Math.min(H - 1, Math.round((q[1] + q[3]) / 2 / mm)) * W + Math.min(W - 1, Math.round((q[0] + q[2]) / 2 / mm))])); mine.delete(0);
+  for (const id of mine) {
+    const on = Uint8Array.from(lab, (v) => (v === id ? 1 : 0)), first = on.indexOf(1), line = outline(on, W, H, [first % W, (first / W) | 0]), n = line.length, hit = new Uint8Array(n), pt = (i) => line[i % n]; if (n < step * 3) continue;
+    for (let i = 0; i < n; i++) {
+      const a = pt(i); let j = i + 1; while (j < i + n && Math.hypot(pt(j)[0] - a[0], pt(j)[1] - a[1]) < step) j++; const b = pt(j), dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy); if (j - i > step * 1.6 || Math.min(Math.abs(dx), Math.abs(dy)) < len * SLOPE) continue;
+      let bow = 0, air = 0; for (let k = i; k <= j; k++) { const q = pt(k); bow = Math.max(bow, Math.abs((q[0] - a[0]) * dy - (q[1] - a[1]) * dx) / len); air += 1 - drawn[q[1] * W + q[0]]; } if (bow * mm < BOW && air < (j - i) * 0.1) for (let k = i; k <= j; k++) hit[k % n] = 1;
+    }
+    const at = hit.indexOf(0); if (at < 0) continue; for (let i = 0, last = -1e9; i < n; i++) { const k = (at + i) % n; if (!hit[k]) continue; if (i - last > 1 && (i - last) * mm < BULGE) for (let m = last + 1; m < i; m++) hit[(at + m) % n] = 1; last = i; }   // the top of a bay runs straight
+    for (let i = 0; i < n;) {
+      if (!hit[(at + i) % n]) { i++; continue; } const run = []; while (i < n && hit[(at + i) % n]) run.push(pt(at + i++)); const a = run[0], b = run[run.length - 1]; if (Math.hypot(a[0] - b[0], a[1] - b[1]) * mm < LEAST || !solid(run, sheet, W, H, flat)) continue;
+      const xs = run.map((q) => q[0] * mm), ys = run.map((q) => q[1] * mm), box = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; if (Math.min(box[2] - box[0], box[3] - box[1]) > 220) found.push({ box: box.map(Math.round), line: corners(run, 40 / mm).map((q) => q.map((v) => Math.round(v * mm))) });
+    }
+  }
+  return found;
+}
+
+/** Floor inside the outer walls that no room covers: boxes in mm. It has lines nearly all round, and walls or rooms for more than half. Where
+ *  floors are coloured, white is a pipe shaft, a ledge or furniture. */
+function bare({ out, ink }, rgba, W, H, flat, near) {
+  const mm = flat.mmPerPx, room = new Uint8Array(W * H), dark = new Uint8Array(W * H), DEEP = 320, list = [];
+  const tint = (q) => { let n = 0, all = 0; for (let y = Math.max(0, Math.round(q[1] / mm)); y < Math.min(H, q[3] / mm); y += 2) for (let x = Math.max(0, Math.round(q[0] / mm)); x < Math.min(W, q[2] / mm); x += 2) { all++; n += ink[y * W + x]; } return n / (all || 1); }, shades = flat.rooms.map((r) => tint(r.rects[0])).sort((a, b) => a - b), tinted = shades[shades.length >> 1] > 0.5;
+  const inside = (x, y) => flat.rooms.some((r) => r.rects.some((q) => reach(q, x, y) < 200)), swings = flat.openings.filter((o) => o.a === 'out' || o.b === 'out').flatMap((o) => { const m = (o.from + o.to) / 2, side = [1, -1].map((s) => (o.dir === 'x' ? [m, o.at + s * 500] : [o.at + s * 500, m])), free = side.filter((q) => !inside(...q)); return free.length === 1 ? free : []; });   // where the gate swings, in front of the main door
+  for (const r of flat.rooms) for (const q of r.rects) for (let y = Math.max(0, Math.floor(q[1] / mm)); y < Math.min(H, q[3] / mm); y++) room.fill(1, y * W + Math.max(0, Math.floor(q[0] / mm)), y * W + Math.min(W, Math.ceil(q[2] / mm)));
+  for (let p = 0; p < W * H; p++) dark[p] = rgba[p * 4] * 0.3 + rgba[p * 4 + 1] * 0.59 + rgba[p * 4 + 2] * 0.11 < 165 && Math.max(rgba[p * 4], rgba[p * 4 + 1], rgba[p * 4 + 2]) - Math.min(rgba[p * 4], rgba[p * 4 + 1], rgba[p * 4 + 2]) < 24 ? 1 : 0;
+  const wall = within(within(dark, W, H, Math.max(1, 28 / mm), 0, 0), W, H, Math.max(1, 28 / mm), 1, 1), stop = new Uint8Array(W * H); for (let p = 0; p < W * H; p++) stop[p] = out[p] || room[p] || wall[p] ? 1 : 0;
+  const { lab, list: parts } = pieces(within(stop, W, H, DEEP / mm, 1, 0), W, H), far = Math.round((DEEP + 260) / mm);
+  for (const c of parts.slice(1)) {
+    const k = DEEP / mm, box = [(c.x0 - k) * mm, (c.y0 - k) * mm, (c.x1 + k) * mm, (c.y1 + k) * mm]; if ((box[2] - box[0]) * (box[3] - box[1]) < 1.2e6 || !near(box) || ((box[2] - box[0]) * (box[3] - box[1]) < 3e6 && swings.some(([x, y]) => reach(box, x, y) === 0))) continue;
+    let all = 0, shut = 0, solid = 0; for (let y = c.y0; y <= c.y1; y++) for (let x = c.x0; x <= c.x1; x++) if (lab[y * W + x] === c.id) for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { if (lab[(y + dy) * W + x + dx] === c.id) continue; all++; let line = 0; for (let n = 1; n <= far; n++) { const X = x + dx * n, Y = y + dy * n; if (X < 0 || Y < 0 || X >= W || Y >= H) break; const p = Y * W + X; if (wall[p] || room[p]) { solid++; line = 1; break; } line |= dark[p]; } shut += line; }
+    if (shut > all * 0.68 && solid > all * 0.5 && !(tinted && tint(box) < 0.5)) list.push(box.map(Math.round));
+  }
+  return list;
+}
+
+/** The two sides of one bay, left and right of its straight window, are one piece. */
+function joined(list) {
+  const got = []; for (const b of list) {
+    const o = got.find((q) => [0, 1].some((k) => { const m = 1 - k, gap = Math.max(q.box[k], b.box[k]) - Math.min(q.box[k + 2], b.box[k + 2]), same = Math.min(q.box[m + 2], b.box[m + 2]) - Math.max(q.box[m], b.box[m]); return gap < BULGE * 1.5 && same > 0.6 * Math.min(q.box[m + 2] - q.box[m], b.box[m + 2] - b.box[m]) && Math.max(q.box[m + 2] - q.box[m], b.box[m + 2] - b.box[m]) < 1100; }));
+    if (!o) { got.push(b); continue; } const ends = (p, q) => Math.hypot(p.line[p.line.length - 1][0] - q.line[0][0], p.line[p.line.length - 1][1] - q.line[0][1]);
+    o.line = ends(o, b) < ends(b, o) ? [...o.line, ...b.line] : [...b.line, ...o.line]; o.box = [Math.min(o.box[0], b.box[0]), Math.min(o.box[1], b.box[1]), Math.max(o.box[2], b.box[2]), Math.max(o.box[3], b.box[3])];
+  }
+  return got;
+}
+
+/** What to ask about: bent, slanted or round outer walls as { box, line }, and unread, boxes of floor inside the outer walls that no room covers. All in mm.
+ *  words: what is printed, { t, x, y } in pixels; an air-con ledge is not floor. */
+export function oddShapes(rgba, W, H, flat, words = []) {
+  const near = (b) => flat.rooms.some((r) => r.rects.some((q) => Math.max(q[0] - b[2], b[0] - q[2], q[1] - b[3], b[1] - q[3]) < 500)), sheet = paper(rgba, W, H, flat), bent = slants(sheet, W, H, flat);
+  // once more with the gaps in the outer wall closed: on a sheet of thin lines the paper often runs into the flat
+  for (const b of slants(paper(rgba, W, H, flat, GAP / flat.mmPerPx), W, H, flat)) if (!bent.some((o) => Math.min(o.box[2], b.box[2]) > Math.max(o.box[0], b.box[0]) - 300 && Math.min(o.box[3], b.box[3]) > Math.max(o.box[1], b.box[1]) - 300)) bent.push(b);
+  return { bent: joined(bent), unread: bare(sheet, rgba, W, H, flat, near).filter((q) => !words.some((w) => /LEDGE|AIR-?\s?CON/i.test(w.t) && reach(q, w.x * flat.mmPerPx, w.y * flat.mmPerPx) < 400)) };
+}
