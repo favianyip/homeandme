@@ -62,12 +62,38 @@ export function missing(flat) {
 
 /** The main door, put in the outer wall nearest to this spot. false when there is no outer wall near it. */
 export function setMainDoor(flat, x, y, width = 950) {
-  let best = null; for (const r of flat.rooms) for (const e of edgesOf(r.rects)) {
-    if (e.to - e.from < 800) continue; const across = e.dir === 'x' ? y : x, along = e.dir === 'x' ? x : y, half = Math.min(width, e.to - e.from - 100) / 2, mid = Math.min(e.to - half - 50, Math.max(e.from + half + 50, along)), far = Math.hypot(across - e.at, along - mid);
-    if (far > 1200 || (best && far >= best.far) || [150, 350].some((k) => flat.rooms.some((q) => q !== r && (e.dir === 'x' ? inside(q, mid, e.at + e.out * k) : inside(q, e.at + e.out * k, mid))))) continue; best = { far, a: 'out', b: r.id, dir: e.dir, at: e.at, from: Math.round(mid - half), to: Math.round(mid + half) };
-  }
-  if (!best) return false; const { far, ...door } = best; flat.openings = flat.openings.filter((o) => !OUT(o)); flat.openings.push(door);
+  const wall = outerWall(flat, x, y, width, 800); if (!wall) return false; const door = { a: 'out', b: wall.room.id, dir: wall.dir, at: wall.at, from: wall.from, to: wall.to }; flat.openings = flat.openings.filter((o) => !OUT(o)); flat.openings.push(door);
   flat.windows = flat.windows.filter((w) => w.room !== door.b || w.dir !== door.dir || Math.abs(w.at - door.at) > 300 || Math.min(w.to, door.to) - Math.max(w.from, door.from) < 50); return true;
+}
+
+/** A door between two rooms, put in the wall nearest to this spot. It takes the place of a door of that pair that was only a guess. */
+export function addDoor(flat, x, y, width = 850) {
+  let best = null; for (const [n, a] of flat.rooms.entries()) for (const b of flat.rooms.slice(n + 1)) for (const q of between(a, b)) {
+    const dir = q[2] - q[0] > q[3] - q[1] ? 'x' : 'y', [from, to, lo, hi] = dir === 'x' ? [q[0], q[2], q[1], q[3]] : [q[1], q[3], q[0], q[2]], [across, along] = dir === 'x' ? [y, x] : [x, y], half = Math.min(width, to - from - 60) / 2, mid = Math.min(to - half - 30, Math.max(from + half + 30, along)), far = Math.hypot(across - (lo + hi) / 2, along - mid);
+    if (far < 900 && (!best || far < best.far)) best = { far, a: a.id, b: b.id, dir, at: Math.round((lo + hi) / 2), from: Math.round(mid - half), to: Math.round(mid + half) };
+  }
+  if (!best) return false; const { far, ...door } = best, meets = (o) => o.dir === door.dir && Math.abs(o.at - door.at) < 300 && Math.min(o.to, door.to) > Math.max(o.from, door.from);
+  flat.openings = flat.openings.filter((o) => !([o.a, o.b].includes(door.a) && [o.a, o.b].includes(door.b) && (o.unsure || meets(o)))); flat.openings.push(door); return true;
+}
+
+/** A window in the outer wall nearest to this spot. */
+export function addWindow(flat, x, y, width = 1200) {
+  const wall = outerWall(flat, x, y, width, 700); if (!wall) return false; const { room, dir, at, out, from, to } = wall;
+  flat.windows = flat.windows.filter((w) => w.room !== room.id || w.dir !== dir || Math.abs(w.at - at) > 300 || Math.min(w.to, to) < Math.max(w.from, from)); flat.windows.push({ room: room.id, dir, at, out, from, to }); return true;
+}
+
+/** The stretch of outer wall nearest to this spot that is wide enough: { room, dir, at, out, from, to }, or null. */
+function outerWall(flat, x, y, width, least) {
+  let best = null; for (const r of flat.rooms) for (const e of edgesOf(r.rects)) {
+    if (e.to - e.from < least) continue; const across = e.dir === 'x' ? y : x, along = e.dir === 'x' ? x : y, half = Math.min(width, e.to - e.from - 100) / 2, mid = Math.min(e.to - half - 50, Math.max(e.from + half + 50, along)), far = Math.hypot(across - e.at, along - mid);
+    if (far > 1200 || (best && far >= best.far) || [150, 350].some((k) => flat.rooms.some((q) => q !== r && (e.dir === 'x' ? inside(q, mid, e.at + e.out * k) : inside(q, e.at + e.out * k, mid))))) continue; best = { far, room: r, dir: e.dir, at: e.at, out: e.out, from: Math.round(mid - half), to: Math.round(mid + half) };
+  }
+  return best;
+}
+
+/** Would this room still be reached without this door? */
+export function needed(flat, door) {
+  const met = new Set([door.a]); for (let n = 0; n < met.size;) { n = met.size; for (const o of flat.openings) if (o !== door && !OUT(o) && met.has(o.a) !== met.has(o.b)) { met.add(o.a); met.add(o.b); } } return !met.has(door.b);
 }
 
 /** Every room needs a way in. A room without one gets a door to the neighbour it most likely belongs to, marked unsure: the customer is asked. */

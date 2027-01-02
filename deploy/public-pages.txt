@@ -34,6 +34,7 @@ journey/instant/by-lines.js
 journey/instant/by-words.js
 journey/instant/confirmed.js
 journey/instant/doorways.js
+journey/instant/doubts.js
 journey/instant/edit.js
 journey/instant/finishes.js
 journey/instant/grow.js

@@ -12,6 +12,7 @@
 
 import { closeWays, fillHollow, findWays, sheetWalls, swings } from './doorways.js';
 import { factsOf, settle } from './names.js';
+import { doubtNames } from './doubts.js';
 import { addNamedRooms, agreement, besideDoor, clearSwings, dropStray, findSwings, oneDoorPerBath, joinUnnamed, printedRooms, readGate, readFaintDoors, readSheetDoors, readSheetWindows, splitNamedRooms, soundDoors, fillCorners } from './by-words.js';
 import { roomsByLines } from './by-lines.js';
 import { addPassages, reachWalls, secondBath } from './grow.js';
@@ -666,7 +667,7 @@ export function readPlan(rgba, W, H, { sqm = 90, words = [], trace = null } = {}
     if (home.way === 'names') readFaintDoors(home, ink, M, mm);
     if (named) readSheetWindows(home, ink, M, mm, home.way === 'names' ? findSwings(sheet(), W2, H2, mm, [330, 700]) : []);
   }
-  if (home) { soundDoors(home); oneDoorPerBath(home); } return home || { ok: false, reason: 'no-rooms' };
+  if (home) { soundDoors(home); oneDoorPerBath(home); if (marks.length) doubtNames(home, marks.map((m) => ({ kind: m.kind, x: m.x * home.mmPerPx, y: m.y * home.mmPerPx }))); } return home || { ok: false, reason: 'no-rooms' };
 }
 
 function finish(r, g, M, words, marks, rgba, W0, H0) {
