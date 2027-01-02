@@ -14,6 +14,7 @@ import { freeBalcony, freePassage } from './run-on.js';
 import { closeWays, fillHollow, findWays, sheetWalls, swings } from './doorways.js';
 import { factsOf, settle } from './names.js';
 import { doubtNames, takeNames } from './doubts.js';
+import { printedScale } from './area.js';
 import { addNamedRooms, agreement, besideDoor, clearSwings, dropStray, findSwings, oneDoorPerBath, joinUnnamed, printedRooms, readGate, readFaintDoors, readSheetDoors, readSheetWindows, splitNamedRooms, soundDoors, fillCorners } from './by-words.js';
 import { roomsByLines } from './by-lines.js';
 import { addPassages, reachWalls, secondBath } from './grow.js';
@@ -710,6 +711,9 @@ export function readPlan(rgba, W, H, { sqm = 90, words = [], trace = null } = {}
   if (home) { const { mmPerPx: mm } = home, { drawn } = sheet(), tone = (x, y) => g2[Math.round(y) * W2 + Math.round(x)], at = (f) => (x, y) => f(x / mm + M, y / mm + M); const said = marks.length ? marks : printedRooms(words, mm), names = said.filter((m) => m.kind !== 'air').length > 3 && said.map((m) => ({ kind: m.kind, x: m.x * mm, y: m.y * mm }));
     if (names && !marks.length) { addNamedRooms(home, g2, W2, H2, M, mm, said); takeNames(home, names); splitNamedRooms(home, said.filter((m) => m.kind !== 'living'), mm, (x, y) => tone(x, y) < 170, M); }
     freePassage(home); if (!marks.length) freeBalcony(home, at(drawn), at(tone)); soundDoors(home); oneDoorPerBath(home); if (names) doubtNames(home, names, marks.length > 0, words.map((w) => ({ t: w.t, x: w.x * mm, y: w.y * mm })));
+    // sizes printed on the plan never win by themselves: where they say something else than what was read, the customer is asked
+    const size = printedScale(home, words); if (size && (size.clash || Math.abs(size.f - 1) > 0.03)) home.printed = { f: +size.f.toFixed(4), by: size.by, clash: size.clash };
+    for (const id of size ? size.odd : []) { const room = home.rooms.find((q) => q.id === id); room.unsure ||= 'area'; }
   }
   return home || { ok: false, reason: 'no-rooms' };
 }

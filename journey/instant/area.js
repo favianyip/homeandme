@@ -12,3 +12,20 @@ export function printedArea(words, box) {
   const far = (f) => Math.hypot(Math.max(box.x - f.x, 0, f.x - box.x - box.w), Math.max(box.y - f.y, 0, f.y - box.y - box.h)), best = found.filter((f) => f.sqm >= 28 && f.sqm <= 180).sort((a, b) => far(a) - far(b))[0];
   return best && far(best) < Math.max(box.w, box.h) * 0.5 ? best.sqm : 0;
 }
+
+const middle = (list) => list.slice().sort((a, b) => a - b)[list.length >> 1];
+/** The values of which most agree, within 4%: their middle and how many there are. Null when fewer than three do, or fewer than half. */
+function agreed(list) {
+  const best = list.map((v) => list.filter((o) => Math.abs(o / v - 1) < 0.04)).sort((a, b) => b.length - a.length)[0]; return best && best.length > 2 && best.length * 2 >= list.length ? { f: middle(best), n: best.length } : null;
+}
+/** How much longer everything is by the numbers printed on the plan than as it was read: { f, n, by, clash, odd }, or null when they say nothing sure. Two kinds of numbers are used, each only when at least
+ *  three of them agree: the measures along an edge, where the middles of two neighbours lie half of both apart, and the area printed in a room. clash: the two kinds do not agree with each other. odd: rooms whose printed area
+ *  does not fit the walls that were read, once everything has that scale.
+ *  words: { t, x, y } in pixels of the picture the flat was read from. */
+export function printedScale(flat, words) {
+  const mm = flat.mmPerPx, steps = [], row = words.filter((w) => /^\d{3,4}$/.test(w.t) && +w.t >= 300).sort((a, b) => a.x - b.x);
+  for (const a of row) { const b = row.find((o) => o.x > a.x && Math.abs(o.y - a.y) < 8 && !words.some((w) => w !== a && w !== o && w.x > a.x && w.x < o.x && Math.abs(w.y - a.y) < 12)); if (b && +a.t % 25 === 0 && +b.t % 25 === 0) steps.push((+a.t + +b.t) / 2 / ((b.x - a.x) * mm)); }
+  const areas = flat.rooms.flatMap((r) => { const here = words.filter((w) => /^\d{1,2}\.\d{1,2}$/.test(w.t) && +w.t > 1 && r.rects.some((q) => w.x * mm > q[0] && w.x * mm < q[2] && w.y * mm > q[1] && w.y * mm < q[3])); return here.length === 1 ? [{ id: r.id, t: here[0].t, area: r.area, f: Math.sqrt(+here[0].t / r.area) }] : []; });
+  const along = agreed(steps), inside = agreed(areas.map((q) => q.f)); if (!along && !inside) return null; const { f, n } = along || inside, clash = !!along && !!inside && Math.abs(along.f / inside.f - 1) > 0.06;
+  return { f, n, by: along && inside ? 'both' : along ? 'measures' : 'areas', clash, odd: clash ? [] : areas.filter((q) => ['', 1, 2, 3, 4].every((d) => Math.abs(+(d + q.t) / (q.area * f * f) - 1) > 0.15)).map((q) => q.id) };   // the text reader drops a first digit now and then
+}

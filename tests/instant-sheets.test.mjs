@@ -160,3 +160,13 @@ test('letters that gave no name are asked about, except DINING beside LIVING', (
   const room = (id, kind, x) => ({ id, kind, rects: [[x, 0, x + 4000, 4000]], area: 16 }), f = { rooms: [room('r1', 'living', 0), room('r2', 'kitchen', 4000)], windows: [], openings: [] }, said = [{ kind: 'living', x: 800, y: 800 }, { kind: 'kitchen', x: 4800, y: 800 }];
   doubtNames(f, said, true, [{ t: 'DIN', x: 2400, y: 800 }, { t: 'CE', x: 7200, y: 2800 }, { t: 'Y', x: 6900, y: 3000 }]); assert.deepEqual(f.rooms.map((r) => r.unsure), [undefined, 'letters']);
 });
+
+test('sizes printed on the plan are weighed against what was read, and never win by themselves', async () => {
+  const { printedScale } = await import('../journey/instant/area.js'), { doubts, question, settle } = await import('../journey/instant/doubts.js');
+  const room = (id, kind, x, w) => ({ id, kind, rects: [[x, 0, x + w, 4000]], area: w * 0.004 }), flat = () => ({ sqm: 100, size: '4-room', mmPerPx: 10, rooms: [room('r1', 'living', 0, 5000), room('r2', 'main', 5000, 4000), room('r3', 'bedroom', 9000, 3000), room('r4', 'kitchen', 12000, 3000)], openings: [], windows: [] });
+  // everything was read 10% too long; the kitchen is also read too wide. 2000 | 2500 | 3000 | 2500 along the top edge
+  const said = (k, x) => ({ t: (k).toFixed(2), x, y: 200 }), areas = [said(16.2, 250), said(12.96, 700), said(9.72, 1050), said(6, 1350)], row = [[2000, 100], [2500, 350], [3000, 655.6], [2500, 961.2]].map(([t, x]) => ({ t: String(t), x, y: -20 }));
+  const s = printedScale(flat(), [...areas, ...row]); assert.ok(Math.abs(s.f - 0.9) < 0.005); assert.deepEqual([s.by, s.clash, s.odd], ['both', false, ['r4']]);
+  assert.equal(printedScale(flat(), areas.slice(0, 2)), null); assert.equal(printedScale(flat(), [...areas, ...row.map((w) => ({ ...w, x: w.x * 1.3 }))]).clash, true);
+  const f = { ...flat(), printed: { f: 0.9, by: 'both', clash: false } }, d = doubts(f).find((q) => q.what === 'size'); assert.match(question(f, d).text, /about 81 square metres, not 100/); settle(f, d); assert.equal(f.sqm, 81); assert.equal(f.rooms[0].rects[0][2], 4500); assert.ok(!doubts(f).some((q) => q.what === 'size'));
+});
