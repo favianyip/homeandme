@@ -709,7 +709,7 @@ export function readPlan(rgba, W, H, { sqm = 90, words = [], trace = null } = {}
     if (named) readSheetWindows(home, ink, (x, y) => g2[Math.round(y) * W2 + Math.round(x)], M, mm, home.way === 'names' ? findSwings(sheet(), W2, H2, mm, [330, 700]) : []);
   }
   if (home) { const { mmPerPx: mm } = home, { drawn } = sheet(), tone = (x, y) => g2[Math.round(y) * W2 + Math.round(x)], at = (f) => (x, y) => f(x / mm + M, y / mm + M); const said = marks.length ? marks : printedRooms(words, mm), names = said.filter((m) => m.kind !== 'air').length > 3 && said.map((m) => ({ kind: m.kind, x: m.x * mm, y: m.y * mm }));
-    if (names && !marks.length) { addNamedRooms(home, g2, W2, H2, M, mm, said); takeNames(home, names); splitNamedRooms(home, said.filter((m) => m.kind !== 'living'), mm, (x, y) => tone(x, y) < 170, M); }
+    if (names && !marks.length) { addNamedRooms(home, g2, W2, H2, M, mm, said); takeNames(home, names); splitNamedRooms(home, said.filter((m) => m.kind !== 'living'), mm, (x, y) => tone(x, y) < 170, M, tone); } else if (names) takeNames(home, names);
     freePassage(home); if (!marks.length) freeBalcony(home, at(drawn), at(tone)); soundDoors(home); oneDoorPerBath(home); if (names) doubtNames(home, names, marks.length > 0, words.map((w) => ({ t: w.t, x: w.x * mm, y: w.y * mm })));
     // sizes printed on the plan never win by themselves: where they say something else than what was read, the customer is asked
     const size = printedScale(home, words); if (size && (size.clash || Math.abs(size.f - 1) > 0.03)) home.printed = { f: +size.f.toFixed(4), by: size.by, clash: size.clash };

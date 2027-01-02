@@ -199,9 +199,20 @@ const boxOf = (r) => [Math.min(...r.map((q) => q[0])), Math.min(...r.map((q) => 
 const holds = (rects, m, mm) => rects.some((r) => m.x * mm > r[0] && m.x * mm < r[2] && m.y * mm > r[1] && m.y * mm < r[3]);
 
 const ONCE = ['living', 'kitchen', 'main', 'shelter'];
+/** The door in a glass partition, [from, to] along a cut, or null. Such glass is drawn as a bright strip between two thin lines; where the strip stops for the width of a door, there is the door. */
+function doorInGlass(cut, tone, M, mm) {
+  const across = cut.dir === 'x', far = Math.round(130 / mm), step = Math.max(mm, 15), stretch = []; let all = 0, glass = 0;
+  for (let t = cut.from + 60; t < cut.to - 60; t += step) {
+    const line = []; for (let o = -far; o <= far; o++) line.push(across ? tone(t / mm + M, cut.at / mm + o + M) : tone(cut.at / mm + o + M, t / mm + M));
+    const pane = line.some((v, i) => i > 1 && i < line.length - 2 && v > Math.min(...line.slice(Math.max(0, i - 4), i)) + 30 && v > Math.min(...line.slice(i + 1, i + 5)) + 30); all++; if (pane || Math.min(...line) < 90) { glass++; stretch.push(null); } else stretch.push(t);
+  }
+  let best = null, from = null; for (const t of [...stretch, null]) { if (t !== null) { from ??= t; best = !best || t - from > best[1] - best[0] ? [from, t] : best; } else from = null; }
+  return best && glass > all * 0.25 && best[1] - best[0] > 550 && best[1] - best[0] < 1300 ? [best[0] - 70, best[1] + 70] : null;   // with its frame
+}
+
 /** Two different names in one room: it is divided at the wall drawn between them, or else at its narrowest place, where the door
- *  between the two was missed. Two named rooms that are open to each other over their full width are looked at as one. */
-export function splitNamedRooms(flat, marks, mm, ink = () => false, M = 0) {
+ *  between the two was missed. Two named rooms that are open to each other over their full width are looked at as one. tone: how light the picture is at a dot. */
+export function splitNamedRooms(flat, marks, mm, ink = () => false, M = 0, tone = null) {
   const list = marks.filter((m) => m.kind !== 'air'), divide = (room, m, odd, { cut, parts, door }) => {
     const fresh = applySplit(flat, room, parts, cut), way = flat.openings[flat.openings.length - 1]; if (door) Object.assign(way, { from: Math.round(door[0]), to: Math.round(door[1]), wide: door[1] - door[0] > 1250 }); for (const q of [room, fresh]) q.kind = holds(q.rects, m, mm) ? m.kind : odd.kind;
   };
@@ -215,7 +226,7 @@ export function splitNamedRooms(flat, marks, mm, ink = () => false, M = 0) {
     let done = true; for (const room of [...flat.rooms]) for (const m of list) for (const odd of list) {
       if (room.kind !== m.kind || odd.kind === m.kind || (ONCE.includes(odd.kind) && flat.rooms.some((q) => q.kind === odd.kind)) || !holds(room.rects, m, mm) || !holds(room.rects, odd, mm)) continue; const wall = wallBetween(room.rects, m, odd, ink, M, mm); let best = wall && wall.much > 0.62 ? wall : null;
       if (!best) for (const cut of cutsOf(room.rects)) { const parts = cut.to - cut.from < ([m, odd].some((k) => k.kind === 'yard') ? 2400 : 1600) && (!best || cut.to - cut.from < best.cut.to - best.cut.from) && splitRects(room.rects, cut); if (parts && parts.some((p) => holds(p, m, mm) && !holds(p, odd, mm)) && parts.some((p) => holds(p, odd, mm) && !holds(p, m, mm))) best = { cut, parts }; }
-      if (best ||= wall) { divide(room, m, odd, best); done = false; }
+      if (best ||= wall) { if (tone && !best.door) best.door = doorInGlass(best.cut, tone, M, mm); const open = !best.door; divide(room, m, odd, best); if (open) flat.openings[flat.openings.length - 1].unsure = true; done = false; }   // open over its full width, or a door that was not seen: the customer knows
     }
     if (done) break;
   }
