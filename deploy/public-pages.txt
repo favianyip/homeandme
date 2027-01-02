@@ -48,6 +48,7 @@ journey/instant/odd-shapes.js
 journey/instant/pages.js
 journey/instant/read-plan.js
 journey/instant/reader.js
+journey/instant/run-on.js
 journey/instant/sample.js
 journey/instant/small-pdf.js
 journey/instant/straight.js

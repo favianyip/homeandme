@@ -10,6 +10,7 @@
 //      with the one number every owner knows, the floor area of the flat.
 // The result is the "hnm-flat-v1" description used by layout.js, scene.js and the render engine.
 
+import { freeBalcony, freePassage } from './run-on.js';
 import { closeWays, fillHollow, findWays, sheetWalls, swings } from './doorways.js';
 import { factsOf, settle } from './names.js';
 import { doubtNames } from './doubts.js';
@@ -690,7 +691,7 @@ export function readPlan(rgba, W, H, { sqm = 90, words = [], trace = null } = {}
     if (home.way === 'names') readFaintDoors(home, ink, M, mm);
     if (named) readSheetWindows(home, ink, (x, y) => g2[Math.round(y) * W2 + Math.round(x)], M, mm, home.way === 'names' ? findSwings(sheet(), W2, H2, mm, [330, 700]) : []);
   }
-  if (home) { soundDoors(home); oneDoorPerBath(home); if (marks.length) doubtNames(home, marks.map((m) => ({ kind: m.kind, x: m.x * home.mmPerPx, y: m.y * home.mmPerPx }))); } return home || { ok: false, reason: 'no-rooms' };
+  if (home) { const { mmPerPx: mm } = home, { drawn } = sheet(), tone = (x, y) => g2[Math.round(y) * W2 + Math.round(x)], at = (f) => (x, y) => f(x / mm + M, y / mm + M); freePassage(home); if (!marks.length) freeBalcony(home, at(drawn), at(tone)); soundDoors(home); oneDoorPerBath(home); if (marks.length) doubtNames(home, marks.map((m) => ({ kind: m.kind, x: m.x * home.mmPerPx, y: m.y * home.mmPerPx }))); } return home || { ok: false, reason: 'no-rooms' };
 }
 
 function finish(r, g, M, words, marks, rgba, W0, H0) {

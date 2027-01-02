@@ -9,6 +9,7 @@ import { printedRooms, soundDoors, splitNamedRooms } from '../journey/instant/by
 import { addRoom, linkRooms, missing, setMainDoor } from '../journey/instant/edit.js';
 import { growRoom } from '../journey/instant/grow.js';
 import { lettersOnly, readWords, spelled } from '../journey/instant/lettering.js';
+import { freeBalcony, freePassage } from '../journey/instant/run-on.js';
 import { picturePdf } from '../journey/instant/small-pdf.js';
 import { cornersOf, pull, straighten } from '../journey/instant/straight.js';
 import { sample, trial } from '../scripts/synthetic/score.mjs';
@@ -110,4 +111,19 @@ test('the strokes of a slanted line are not letters, a letter beside them is', (
   const W = 1000, H = 1000, g = new Uint8Array(W * H).fill(255), dot = (x, y) => { g[y * W + x] = g[y * W + x + 1] = 0; };
   for (let x = 100; x < 400; x++) { const y = 200 + Math.round((x - 100) * 0.5); if (x % 12 > 1) dot(x, y); } for (let y = 500; y < 512; y++) dot(500, y);
   const out = lettersOnly(g, W, H), left = (x0, y0, x1, y1) => { let n = 0; for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) if (out[y * W + x] < 165) n++; return n; }; assert.equal(left(120, 180, 380, 360), 0); assert.ok(left(495, 495, 510, 515) > 10);
+});
+
+test('the passage to the bedrooms is cut off an open kitchen, and a small kitchen stays whole', () => {
+  const home = (kitchen) => ({ sqm: 70, mmPerPx: 10, windows: [], rooms: [{ id: 'r1', kind: 'living', area: 24, rects: [[0, 4000, 8000, 7000]] }, { id: 'r2', kind: 'kitchen', area: 0, rects: kitchen }, { id: 'r3', kind: 'main', area: 12, rects: [[0, 0, 3000, 3900]] }], openings: [{ a: 'r3', b: 'r2', dir: 'y', at: 3050, from: 2800, to: 3600 }, { a: 'r1', b: 'r2', dir: 'x', at: 3950, from: 3200, to: 4100 }] });
+  const open = home([[3100, 0, 4200, 3900], [4200, 1400, 7000, 3900]]); freePassage(open);
+  assert.deepEqual(open.rooms.find((r) => r.kind === 'hall').rects, [[3100, 0, 4200, 3900]]); assert.deepEqual(open.rooms.find((r) => r.kind === 'kitchen').rects, [[4200, 1400, 7000, 3900]]);
+  const small = home([[3100, 0, 4200, 3900], [4200, 2900, 7000, 3900]]); freePassage(small); assert.equal(small.rooms.length, 3);
+});
+
+test('a balcony behind a wall with a glass door is a room of its own; a row of sofas in the living room is not', () => {
+  const home = () => ({ sqm: 70, mmPerPx: 10, windows: [], rooms: [{ id: 'r1', kind: 'living', area: 30, rects: [[0, 0, 5000, 6000]] }], openings: [{ a: 'out', b: 'r1', dir: 'x', at: 6000, from: 2000, to: 3000 }] });
+  const front = (y) => Math.abs(y - 1300) < 60, door = (x) => x > 1500 && x < 3500, flat = home();
+  freeBalcony(flat, (x, y) => front(y) && door(x), (x, y) => (front(y) && !door(x) ? 10 : 200)); assert.deepEqual(flat.rooms.map((r) => r.kind), ['living', 'balcony']);
+  const way = flat.openings[1]; assert.ok(Math.abs(way.from - 1500) < 60 && Math.abs(way.to - 3500) < 60, 'the door is the glass, not the wall');
+  const sofas = home(); freeBalcony(sofas, (x, y) => front(y), () => 200); assert.equal(sofas.rooms.length, 1);
 });
