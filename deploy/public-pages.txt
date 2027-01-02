@@ -21,6 +21,7 @@ journey/sent.html
 journey/preparing.html
 journey/result.html
 journey/flow.js
+journey/fresh.js
 journey/progress.js
 journey/alive.js
 journey/send.js
