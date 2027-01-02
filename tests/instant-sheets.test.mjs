@@ -7,10 +7,12 @@ import vm from 'node:vm';
 import { printedArea } from '../journey/instant/area.js';
 import { printedRooms, soundDoors, splitNamedRooms } from '../journey/instant/by-words.js';
 import { addRoom, linkRooms, missing, setMainDoor } from '../journey/instant/edit.js';
+import { doubtNames, takeNames } from '../journey/instant/doubts.js';
 import { growRoom } from '../journey/instant/grow.js';
-import { lettersOnly, readWords, spelled } from '../journey/instant/lettering.js';
+import { lettersOnly, paintOver, readWords, spelled } from '../journey/instant/lettering.js';
+import { freeBalcony, freePassage } from '../journey/instant/run-on.js';
 import { picturePdf } from '../journey/instant/small-pdf.js';
-import { cornersOf, pull, straighten } from '../journey/instant/straight.js';
+import { cornersOf, flatten, pull, straighten } from '../journey/instant/straight.js';
 import { sample, trial } from '../scripts/synthetic/score.mjs';
 
 const at = (t, x, y) => ({ t, x, y }), room = (id, kind, ...rects) => ({ id, kind, rects, area: rects.reduce((n, q) => n + ((q[2] - q[0]) * (q[3] - q[1])) / 1e6, 0) });
@@ -110,4 +112,51 @@ test('the strokes of a slanted line are not letters, a letter beside them is', (
   const W = 1000, H = 1000, g = new Uint8Array(W * H).fill(255), dot = (x, y) => { g[y * W + x] = g[y * W + x + 1] = 0; };
   for (let x = 100; x < 400; x++) { const y = 200 + Math.round((x - 100) * 0.5); if (x % 12 > 1) dot(x, y); } for (let y = 500; y < 512; y++) dot(500, y);
   const out = lettersOnly(g, W, H), left = (x0, y0, x1, y1) => { let n = 0; for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) if (out[y * W + x] < 165) n++; return n; }; assert.equal(left(120, 180, 380, 360), 0); assert.ok(left(495, 495, 510, 515) > 10);
+});
+
+test('the passage to the bedrooms is cut off an open kitchen, and a small kitchen stays whole', () => {
+  const home = (kitchen) => ({ sqm: 70, mmPerPx: 10, windows: [], rooms: [{ id: 'r1', kind: 'living', area: 24, rects: [[0, 4000, 8000, 7000]] }, { id: 'r2', kind: 'kitchen', area: 0, rects: kitchen }, { id: 'r3', kind: 'main', area: 12, rects: [[0, 0, 3000, 3900]] }], openings: [{ a: 'r3', b: 'r2', dir: 'y', at: 3050, from: 2800, to: 3600 }, { a: 'r1', b: 'r2', dir: 'x', at: 3950, from: 3200, to: 4100 }] });
+  const open = home([[3100, 0, 4200, 3900], [4200, 1400, 7000, 3900]]); freePassage(open);
+  assert.deepEqual(open.rooms.find((r) => r.kind === 'hall').rects, [[3100, 0, 4200, 3900]]); assert.deepEqual(open.rooms.find((r) => r.kind === 'kitchen').rects, [[4200, 1400, 7000, 3900]]);
+  const small = home([[3100, 0, 4200, 3900], [4200, 2900, 7000, 3900]]); freePassage(small); assert.equal(small.rooms.length, 3);
+});
+
+test('a balcony behind a wall with a glass door is a room of its own; a row of sofas in the living room is not', () => {
+  const home = () => ({ sqm: 70, mmPerPx: 10, windows: [], rooms: [{ id: 'r1', kind: 'living', area: 30, rects: [[0, 0, 5000, 6000]] }], openings: [{ a: 'out', b: 'r1', dir: 'x', at: 6000, from: 2000, to: 3000 }] });
+  const front = (y) => Math.abs(y - 1300) < 60, door = (x) => x > 1500 && x < 3500, flat = home();
+  freeBalcony(flat, (x, y) => front(y) && door(x), (x, y) => (front(y) && !door(x) ? 10 : 200)); assert.deepEqual(flat.rooms.map((r) => r.kind), ['living', 'balcony']);
+  const way = flat.openings[1]; assert.ok(Math.abs(way.from - 1500) < 60 && Math.abs(way.to - 3500) < 60, 'the door is the glass, not the wall');
+  const sofas = home(); freeBalcony(sofas, (x, y) => front(y), () => 200); assert.equal(sofas.rooms.length, 1);
+});
+
+test('letters on a coloured floor are painted over with that floor', () => {
+  const W = 40, H = 40, rgba = new Uint8ClampedArray(W * H * 4).fill(255), letters = new Uint8Array(W * H).fill(255); for (let p = 0; p < W * H; p++) rgba.set([190, 160, 110], p * 4);
+  for (let y = 12; y < 26; y++) { letters[y * W + 20] = 0; rgba.set([0, 0, 0], (y * W + 20) * 4); } paintOver(rgba, letters, W, H); assert.deepEqual([...rgba.slice((18 * W + 20) * 4, (18 * W + 20) * 4 + 3)], [190, 160, 110]);
+});
+
+test('a name that was read names the room, asks about a room that is missing, and never swaps a shelter and a store', () => {
+  const flat = () => ({ sqm: 90, mmPerPx: 10, openings: [], windows: [], rooms: [room('r1', 'living', [0, 0, 5000, 5000]), room('r2', 'bedroom', [5000, 0, 8000, 3000]), room('r3', 'store', [5000, 3000, 7000, 5000]), room('r4', 'main', [0, 5000, 4000, 8000])] });
+  const mark = (kind, x, y) => ({ kind, x, y }), said = [mark('living', 2500, 2500), mark('kitchen', 2500, 4500), mark('kitchen', 6000, 1000), mark('shelter', 6000, 4000), mark('bedroom', 2000, 6000), mark('bath', 9000, 1000)], f = flat();
+  takeNames(f, said); assert.deepEqual(f.rooms.map((r) => r.kind), ['living', 'kitchen', 'store', 'main']);
+  doubtNames(f, said, false); assert.deepEqual(f.lost.map((m) => m.kind), ['bath']); assert.deepEqual(f.rooms.map((r) => r.unsure), [undefined, undefined, 'other', undefined]);
+});
+
+test('a photo keeps the colour of a timber floor and the grey wall on it', () => {
+  const W = 600, H = 400, px = new Uint8ClampedArray(W * H * 4).fill(255), lit = (x) => 0.95 - 0.25 * (x / W);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const wood = x > 150 && x < 450 && y > 80 && y < 320, wall = wood && Math.abs(x - 300) < 4; px.set((wall ? [148, 148, 148] : wood ? [201, 170, 122] : [250, 250, 248]).map((v) => v * lit(x)), (y * W + x) * 4); }
+  const out = flatten(px, W, H), at = (x, y) => [...out.slice((y * W + x) * 4, (y * W + x) * 4 + 3)]; assert.ok(at(300, 200)[1] < 175, 'the wall stays grey'); assert.ok(at(220, 200)[0] - at(220, 200)[2] > 50, 'the floor stays brown'); assert.ok(at(560, 200)[1] > 235, 'the paper is white');
+});
+
+test('a photo is made straight by the edges of the paper, and a name that is half hidden is still read', async () => {
+  const { straighten } = await import('../journey/instant/straight.js'), { spelled } = await import('../journey/instant/lettering.js'), W = 900, H = 700, px = new Uint8ClampedArray(W * H * 4);
+  // a white sheet on a brown table, seen from one side: its top edge falls to the right and its bottom edge rises
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const u = (x - 60) / 780, top = 50 + u * 16, low = 650 - u * 16, paper = x > 60 && x < 840 && y > top && y < low, v = (y - top) / (low - top), line = paper && u > 0.1 && u < 0.9 && [0.15, 0.5, 0.85].some((k) => Math.abs(v - k) < 0.006); px.set(paper ? (line ? [30, 30, 30, 255] : [232, 232, 230, 255]) : [120, 85, 60, 255], (y * W + x) * 4); }
+  const out = straighten(px, W, H), at = (x, from, to) => { let best = 255, row = 0; for (let y = from; y < to; y++) if (out[(y * W + x) * 4] < best) { best = out[(y * W + x) * 4]; row = y; } return row; };
+  for (const [from, to] of [[90, 210], [540, 620]]) assert.ok(Math.abs(at(200, from, to) - at(700, from, to)) <= 3, `${at(200, from, to)} ${at(700, from, to)}`);
+  assert.deepEqual(['ARD', 'VICE', 'LIVI', 'TER'].map((text) => spelled({ text, confidence: 90 })), ['YARD', 'SERVICE', 'LIVING', 'TER']);
+});
+
+test('letters that gave no name are asked about, except DINING beside LIVING', () => {
+  const room = (id, kind, x) => ({ id, kind, rects: [[x, 0, x + 4000, 4000]], area: 16 }), f = { rooms: [room('r1', 'living', 0), room('r2', 'kitchen', 4000)], windows: [], openings: [] }, said = [{ kind: 'living', x: 800, y: 800 }, { kind: 'kitchen', x: 4800, y: 800 }];
+  doubtNames(f, said, true, [{ t: 'DIN', x: 2400, y: 800 }, { t: 'CE', x: 7200, y: 2800 }, { t: 'Y', x: 6900, y: 3000 }]); assert.deepEqual(f.rooms.map((r) => r.unsure), [undefined, 'letters']);
 });

@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { readdirSync, readFileSync } from 'node:fs';
 import { readGate } from '../journey/instant/by-words.js';
 import { readPlan, sheetInk } from '../journey/instant/read-plan.js';
 import { mark, sample } from '../scripts/synthetic/score.mjs';
@@ -63,4 +65,8 @@ test('the whole reader, given only the picture and the printed names as the uplo
   const dot = (along, across) => { const [x, y] = o.dir === 'x' ? at(along, across) : at(across, along); rgba.set([0, 0, 0, 255], (Math.round(y) * pic.W + Math.round(x)) * 4); }, room = flat.rooms.find((r) => r.id === (o.a === 'out' ? o.b : o.a)), out = room.rects.some((r) => r[o.dir === 'x' ? 3 : 2] > o.at + 300) ? -1 : 1;
   for (let k = 0; k < wide; k += 4) dot(o.from, o.at + out * (130 + k)); for (let d = 0; d < 90; d += 0.3) dot(o.from + wide * Math.cos((d * Math.PI) / 180), o.at + out * (130 + wide * Math.sin((d * Math.PI) / 180)));
   for (const picture of [pic.rgba, rgba]) assert.equal(mark(flat, pic, readPlan(picture, pic.W, pic.H, { sqm: flat.sqm, words: pic.words })).front, true);
+});
+
+test('every script of the page can be read by a browser', () => {
+  const folder = new URL('../journey/instant/', import.meta.url); for (const f of readdirSync(folder).filter((n) => n.endsWith('.js'))) assert.equal(spawnSync(process.execPath, ['--input-type=module', '--check'], { input: readFileSync(new URL(f, folder)) }).status, 0, f);
 });

@@ -52,6 +52,7 @@ journey/instant/squared.js
 journey/instant/pages.js
 journey/instant/read-plan.js
 journey/instant/reader.js
+journey/instant/run-on.js
 journey/instant/sample.js
 journey/instant/shapes.js
 journey/instant/small-pdf.js

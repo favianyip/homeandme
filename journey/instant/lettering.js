@@ -10,7 +10,8 @@ const SPELL = ['KITCHEN', 'LIVING', 'DINING', 'BEDROOM', 'BATH', 'MASTER', 'TOIL
 const away = (a, b) => { let row = Array.from({ length: b.length + 1 }, (_, j) => j); for (let i = 1; i <= a.length; i++) { const next = [i]; for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] !== b[j - 1])); row = next; } return row[b.length]; };
 /** A word as the text reader saw it, { text, confidence }, put right when it is nearly a room name. Empty when it is only noise. */
 export function spelled({ text, confidence }) {
-  const t = text.toUpperCase().replace(/[^A-Z]/g, ''); if (/^W+[CGE]+$/.test(t)) return 'WC'; if (/^.?ATH$/.test(t)) return 'BATH'; if (/^MA[IL1]?N$/.test(t)) return 'MAIN'; if (/^BEDR/.test(t)) return 'BEDROOM';
+  const t = text.toUpperCase().replace(/[^A-Z]/g, ''); if (/^W+[CGE]+$/.test(t)) return 'WC'; if (/^(.?ATH|BAT?.?)$/.test(t)) return 'BATH'; if (/^MA[IL1]?N$/.test(t)) return 'MAIN'; if (/^BEDR/.test(t)) return 'BEDROOM';
+  const part = t.length < 3 ? [] : SPELL.filter((n) => n !== 'MASTER' && t.length * 2 >= n.length && (n.startsWith(t) || n.endsWith(t))); if (part.length === 1) return part[0];   // a door or a wall hides the rest
   const near = t.length < 4 ? null : SPELL.map((n) => [away(t, n), n]).sort((a, b) => a[0] - b[0])[0];
   return near && near[0] <= near[1].length / 3.4 ? near[1] : confidence > 40 ? text : '';
 }
@@ -40,8 +41,32 @@ function shrink(gray, W, H, k) {
   return { gray: out, w, h };
 }
 
+/** Paint the floor over the letters of a coloured picture: each dot takes the lightest of the four nearest dots beside the letters. */
+export function paintOver(rgba, letters, W, H) {
+  const own = new Uint8Array(W * H), from = rgba.slice(), light = (p) => from[p * 4] + from[p * 4 + 1] + from[p * 4 + 2];
+  for (let y = 2; y < H - 2; y++) for (let x = 2; x < W - 2; x++) if (letters[y * W + x] < 250) for (let a = -2; a < 3; a++) own.fill(1, (y + a) * W + x - 2, (y + a) * W + x + 3);   // with their soft edge
+  for (let p = 0; p < own.length; p++) if (own[p]) {
+    let best = -1; const x = p % W; for (const [step, room] of [[-1, x], [1, W - 1 - x], [-W, Math.floor(p / W)], [W, H - 1 - Math.floor(p / W)]]) for (let d = 1; d <= Math.min(room, 60); d++) { const q = p + step * d; if (own[q]) continue; if (best < 0 || light(q) > light(best)) best = q; break; }
+    if (best >= 0) for (let k = 0; k < 3; k++) rgba[p * 4 + k] = from[best * 4 + k];
+  }
+}
+
+/** Groups of letters in which no room name was read, as boxes { x, y, w, h }, widest first: a name may be among them. */
+function unreadGroups(letters, W, H, words) {
+  const long = Math.max(W, H), r = Math.round(long * 0.006), dark = new Uint8Array(W * H); for (let i = 0; i < dark.length; i++) dark[i] = letters[i] < 165 ? 1 : 0;
+  const near = dark.slice(); for (let y = 0; y < H; y++) for (let x = 0, last = -Infinity; x < W; x++) if (dark[y * W + x]) { if (x - last <= r * 2) near.fill(1, y * W + Math.max(0, last), y * W + x); last = x; }   // along the line, so the lines of a name stay apart from what is above
+  const list = pieces(near, W, H).list.filter((c) => c && c.y1 - c.y0 > long * 0.005 && c.y1 - c.y0 < long * 0.03 && c.x1 - c.x0 > long * 0.02 && c.x1 - c.x0 < long * 0.2).map((c) => ({ x: c.x0, y: c.y0, w: c.x1 - c.x0 + 1, h: c.y1 - c.y0 + 1 }));
+  return list.filter((b) => !words.some((w) => NAMES.test(w.t) && w.x > b.x - r && w.x < b.x + b.w + r && w.y > b.y - r && w.y < b.y + b.h + r)).sort((p, q) => q.w - p.w).slice(0, 24);
+}
+/** A part of a picture, twice as large, with white round it. */
+function enlarge(gray, W, H, b, pad) {
+  const w = (b.w + pad * 2) * 2, h = (b.h + pad * 2) * 2, out = new Uint8Array(w * h).fill(255), at = (x, y) => (x < b.x - 1 || y < b.y - 1 || x > b.x + b.w || y > b.y + b.h || x < 0 || y < 0 || x >= W || y >= H ? 255 : gray[y * W + x]);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const u = b.x - pad + x / 2 - 0.25, v = b.y - pad + y / 2 - 0.25, i = Math.floor(u), j = Math.floor(v), p = u - i, q = v - j; out[y * w + x] = (at(i, j) * (1 - p) + at(i + 1, j) * p) * (1 - q) + (at(i, j + 1) * (1 - p) + at(i + 1, j + 1) * p) * q; }
+  return { gray: out, w, h };
+}
+
 /** Words on a sheet of letters: { t, x, y }. One look misses a clear word now and then, so a smaller copy is read too; where the two
- *  differ, a room name wins over anything else. reader: a Tesseract worker. picture(gray, w, h): a form the reader takes. */
+ *  differ, a room name wins over anything else. Groups of letters that gave no name are looked at once more, each by itself and larger. reader: a Tesseract worker. picture(gray, w, h): a form the reader takes. */
 export async function readWords(reader, letters, W, H, picture) {
   let found = []; const near = Math.max(W, H) * 0.012;
   for (const [mode, scale] of [['6', 1], ['11', 0.7]]) {
@@ -52,6 +77,11 @@ export async function readWords(reader, letters, W, H, picture) {
       const same = found.filter((f) => Math.abs(f.x - x) < near && Math.abs(f.y - y) < near * 0.8);
       if (!same.length || (NAMES.test(t) && !same.some((f) => NAMES.test(f.t)))) { found = found.filter((f) => !same.includes(f)); found.push({ t, x, y }); }
     }
+  }
+  await reader.setParameters({ tessedit_pageseg_mode: '7' });
+  for (const b of unreadGroups(letters, W, H, found)) {
+    const p = enlarge(letters, W, H, b, 12), { data } = await reader.recognize(await picture(p.gray, p.w, p.h), {}, { blocks: true, text: false });
+    for (const w of (data.blocks || []).flatMap((q) => q.paragraphs.flatMap((o) => o.lines.flatMap((l) => l.words)))) { const t = spelled(w), x = (w.bbox.x0 + w.bbox.x1) / 4 + b.x - 12, y = (w.bbox.y0 + w.bbox.y1) / 4 + b.y - 12; if (NAMES.test(t) || t === 'SERVICE') found = [...found.filter((f) => Math.abs(f.x - x) >= near || Math.abs(f.y - y) >= near * 0.8), { t, x, y }]; }
   }
   return found;
 }
