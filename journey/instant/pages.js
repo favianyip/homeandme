@@ -19,7 +19,9 @@ function pdfPage(page) {
 export async function openPlan(file) {
   const fail = (code) => Object.assign(new Error(code), { code }); if (file.size > 60e6) throw fail('size');
   if (/pdf$/i.test(file.type) || /\.pdf$/i.test(file.name)) {
-    try { const pdf = await import('./vendor/pdf.mjs'); Object.defineProperty(pdf.OutputScale, 'pixelRatio', { get: () => 2 });   // or the same plan is drawn, and read, in another way on another screen pdf.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.mjs', import.meta.url).href; const doc = await pdf.getDocument({ data: await file.arrayBuffer(), isEvalSupported: false, wasmUrl: new URL('./vendor/wasm/', import.meta.url).href }).promise, list = []; for (let i = 1; i <= Math.min(80, doc.numPages); i++) list.push(pdfPage(await doc.getPage(i))); return list; } catch (e) { throw fail('broken'); }
+    try { const pdf = await import('./vendor/pdf.mjs');
+    Object.defineProperty(pdf.OutputScale, 'pixelRatio', { get: () => 2 });   // or the same plan is drawn, and read, in another way on another screen
+    pdf.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.mjs', import.meta.url).href; const doc = await pdf.getDocument({ data: await file.arrayBuffer(), isEvalSupported: false, wasmUrl: new URL('./vendor/wasm/', import.meta.url).href }).promise, list = []; for (let i = 1; i <= Math.min(80, doc.numPages); i++) list.push(pdfPage(await doc.getPage(i))); return list; } catch (e) { throw fail('broken'); }
   }
   if (!/^image\/(png|jpe?g|webp)$/i.test(file.type)) throw fail('type');
   try { return [picturePage(await createImageBitmap(file))]; } catch (e) { throw fail('broken'); }
