@@ -1,6 +1,6 @@
 // 25 Dec 2026: the instant design page. A floor plan becomes a furnished 3D flat on the customer's own device.
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { test } from 'node:test';
 import vm from 'node:vm';
 
@@ -12,7 +12,7 @@ import { LOOKS } from '../journey/instant/looks.js';
 import { sampleFlat } from '../journey/instant/sample.js';
 
 const read = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
-const OWN = ['app.js', 'confirmed.js', 'doorways.js', 'edit.js', 'finishes.js', 'layout.js', 'looks.js', 'model.js', 'names.js', 'pages.js', 'read-plan.js', 'reader.js', 'sample.js', 'view.js'];
+const OWN = readdirSync(new URL('../journey/instant/', import.meta.url)).filter((f) => f.endsWith('.js'));
 const site = { window: {} }; site.window.window = site.window; vm.runInNewContext(read('journey/products.js'), { window: site.window, document: undefined });
 const J = site.window.HNM_JOURNEY;
 

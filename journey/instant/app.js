@@ -72,16 +72,16 @@ function lasso() {
 
 /* ---------- 3. the rooms ---------- */
 const pixels = (c) => c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
-function canvasFrom(rgba, W, H) { const c = document.createElement('canvas'); c.width = W; c.height = H; c.getContext('2d').putImageData(new ImageData(rgba, W, H), 0, 0); return c; }
+function canvasFrom(rgba, W, H) { const c = document.createElement('canvas'); c.width = W; c.height = H; c.getContext('2d', { willReadFrequently: true }).putImageData(new ImageData(rgba, W, H), 0, 0); return c; }
 function scaled(from, long) { const k = long / Math.max(from.width, from.height), c = document.createElement('canvas'), g = (c.width = Math.round(from.width * k), c.height = Math.round(from.height * k), c.getContext('2d', { willReadFrequently: true })); g.imageSmoothingQuality = 'high'; g.drawImage(from, 0, 0, c.width, c.height); return c; }
-function turned(from, quarter) { if (!quarter) return from; const c = document.createElement('canvas'), odd = quarter % 2, g = (c.width = odd ? from.height : from.width, c.height = odd ? from.width : from.height, c.getContext('2d')); g.translate(c.width / 2, c.height / 2); g.rotate((quarter * Math.PI) / 2); g.drawImage(from, -from.width / 2, -from.height / 2); return c; }
+function turned(from, quarter) { if (!quarter) return from; const c = document.createElement('canvas'), odd = quarter % 2, g = (c.width = odd ? from.height : from.width, c.height = odd ? from.width : from.height, c.getContext('2d', { willReadFrequently: true })); g.translate(c.width / 2, c.height / 2); g.rotate((quarter * Math.PI) / 2); g.drawImage(from, -from.width / 2, -from.height / 2); return c; }
 /** A scan, a photo or a sheet with drawn letters: straight, the right way up, and with its words read. */
 async function legible(p, box) {
   let pic = await p.draw(box, 2000); const straight = await ask('straighten', pic); if (straight) pic = canvasFrom(straight, pic.width, pic.height); let best = null;
   for (const quarter of [0, 1, 3]) {
     const way = turned(pic, quarter), { letters, sheet } = await ask('letters', way), words = await wordsOn(letters, way.width, way.height), n = named(words); if (!best || n > best.n + 2) best = { n, words, way, sheet }; if (n > 2 || !letters.some((v) => v < 250)) break;
   }
-  const k = 1000 / Math.max(pic.width, pic.height); return { picture: best.way, sheet: scaled(best.sheet ? canvasFrom(best.sheet, best.way.width, best.way.height) : best.way, 1000), words: best.words.map((w) => ({ t: w.t, x: w.x * k, y: w.y * k })) };
+  const k = 1000 / Math.max(pic.width, pic.height); return { picture: best.way, lettered: scaled(best.way, 1000), sheet: scaled(best.sheet ? canvasFrom(best.sheet, best.way.width, best.way.height) : best.way, 1000), words: best.words.map((w) => ({ t: w.t, x: w.x * k, y: w.y * k })) };
 }
 /** The floor area above a plan in a brochure that holds its words as a picture. */
 async function pictured(p, b) {
@@ -91,7 +91,7 @@ async function pictured(p, b) {
 async function read(b) {
   busy('Reading your rooms'); await paint(); const p = S.pages[S.page], m = Math.max(b.w, b.h) * 0.02, box = [Math.max(0, b.x - m), Math.max(0, b.y - m), 0, 0]; box[2] = Math.min(p.w, b.x + b.w + m) - box[0]; box[3] = Math.min(p.h, b.y + b.h + m) - box[1];
   const k = 1000 / Math.max(box[2], box[3]), printed = await p.words().catch(() => []), sqm = printedArea(printed, b) || await pictured(p, b) || size(), words = printed.map((w) => ({ t: w.t, x: (w.x - box[0]) * k, y: (w.y - box[1]) * k })).filter((w) => w.x > 0 && w.y > 0 && w.x < box[2] * k && w.y < box[3] * k); let flat = null, got = null;
-  try { got = named(words) > 2 ? { picture: await p.draw(box, 1400), sheet: await p.draw(box), words } : await legible(p, box); flat = await ask('read', got.sheet, { sqm, words: got.words }); } catch (e) { flat = null; }
+  try { got = named(words) > 2 ? { picture: await p.draw(box, 1400), sheet: await p.draw(box), words } : await legible(p, box); flat = await ask('read', got.sheet, { sqm, words: got.words }); if (flat.ok) Object.assign(flat, await ask('odd', got.lettered || got.sheet, { flat, words: got.words })); } catch (e) { flat = null; }
   const whole = flat && flat.ok && !cutOff(flat, [got.sheet.width * flat.mmPerPx, got.sheet.height * flat.mmPerPx]);
   if (!whole || flat.rooms.length < 2) { busy(''); await showPage(); $('pickLead').textContent = flat && flat.ok && !whole ? 'Part of your flat seems to be cut off. Please add a picture that shows the whole plan, with every outer wall. Or our designer can look at it for you.' : 'We could not read the rooms there. Drag a box close to the outer walls of your flat, or add a clear picture of the whole plan. Or our designer can read it for you.'; return; }
   flat.size = sizeName(); S.flat = linkRooms(flat); S.crop = box; S.picture = got.picture; S.ink = got.sheet; S.shot = got.picture.toDataURL('image/jpeg', 0.8); S.past = []; S.doorSure = false; busy(''); showRooms();
@@ -109,7 +109,7 @@ function drawRooms() {
   const line = (o, a) => el('line', { ...(o.dir === 'x' ? { x1: o.from, x2: o.to, y1: o.at, y2: o.at } : { y1: o.from, y2: o.to, x1: o.at, x2: o.at }), 'pointer-events': 'none', ...a });
   for (const list of ['openings', 'windows']) f[list].forEach((o, at) => { const main = o.a === 'out' || o.b === 'out'; if (o.unsure && asked && asked.list === list && asked.at === at) svg.append(line(o, { class: 'is-asked' })); svg.append(line(o, { stroke: o.unsure ? '#a8540a' : main ? '#a3261c' : list === 'windows' ? '#2f7fb5' : '#2f7d4a', 'stroke-width': u * (main ? 1.4 : 1), ...(o.unsure ? { 'stroke-dasharray': `${u * 1.6} ${u * 0.9}` } : {}), ...(main ? { 'data-door': '' } : {}) })); });
   if (asked && asked.what === 'lost') { const m = f.lost[asked.at]; svg.append(el('circle', { cx: m.x, cy: m.y, r: u * 4, class: 'is-lost' })); }
-  if (asked && ['unread', 'bent'].includes(asked.what)) { const [x, y, a, b] = f[asked.what][asked.at]; svg.append(el('rect', { x, y, width: a - x, height: b - y, class: 'is-lost' })); }
+  if (asked && ['unread', 'bent'].includes(asked.what)) { const [x, y, a, b] = f[asked.what][asked.at].box; svg.append(el('rect', { x, y, width: a - x, height: b - y, class: 'is-lost' })); }
   for (const r of f.rooms) { const q = r.rects.slice().sort((a, b) => (b[2] - b[0]) * (b[3] - b[1]) - (a[2] - a[0]) * (a[3] - a[1]))[0], wide = q[2] - q[0], name = (KINDS[r.kind] || 'Room').split(' '), long = Math.max(...name.map((n) => n.length)), size = Math.min(u * 3.1, wide / (long * 0.6)), x = (q[0] + q[2]) / 2, y = (q[1] + q[3]) / 2 - ((name.length - 1) * size) / 2 + size * 0.35; name.forEach((n, i) => { const t = el('text', { x, y: y + i * size * 1.05 }, n); t.style.fontSize = size + 'px'; svg.append(t); }); }
   const r = f.rooms.find((q) => q.id === S.chosen); $('fix').hidden = !r;
   // on top of the names, so that a finger finds them
@@ -163,10 +163,14 @@ function tapping() {
       const before = JSON.stringify(S.flat), from = S.moving; if (from) S.flat[from.list].splice(from.at, 1); const done = put(S.flat, x, y), now = S.flat; S.flat = JSON.parse(before);
       if (!done) { $('toolNote').textContent = far; return; } pickTool(''); change(() => { S.flat = now; }); return;
     }
-    const c = S.ink, mm = S.flat.mmPerPx, data = pixels(c), dark = (a, b) => { const i = Math.round(a / mm), j = Math.round(b / mm), n = (j * c.width + i) * 4; return i >= 0 && j >= 0 && i < c.width && j < c.height && data[n] + data[n + 1] + data[n + 2] < 510; };
-    const box = growRoom(S.flat, dark, x, y, mm, S.span); if (!box) { $('toolNote').textContent = 'No room with walls all round there. Tap the middle of a room that has no colour.'; return; }
-    const lack = missing(S.flat); change(() => { S.chosen = addRoom(S.flat, box, lack && lack !== 'door' ? lack : 'bedroom').id; }); pickTool(''); drawRooms(); needs();
+    if (!addAt(x, y)) $('toolNote').textContent = 'No room with walls all round there. Tap the middle of a room that has no colour.';
   });
+}
+/** Adds the room around this point, when there are walls or other rooms all round it. */
+function addAt(x, y) {
+  const c = S.ink, mm = S.flat.mmPerPx, data = pixels(c), dark = (a, b) => { const i = Math.round(a / mm), j = Math.round(b / mm), n = (j * c.width + i) * 4; return i >= 0 && j >= 0 && i < c.width && j < c.height && data[n] + data[n + 1] + data[n + 2] < 510; };
+  const box = growRoom(S.flat, dark, x, y, mm, S.span); if (!box) return false;
+  const lack = missing(S.flat); change(() => { S.chosen = addRoom(S.flat, box, lack && lack !== 'door' ? lack : 'bedroom').id; }); pickTool(''); drawRooms(); needs(); return true;
 }
 
 /* ---------- 4. the design ---------- */
@@ -247,7 +251,7 @@ $('build').onclick = confirmRooms; $('askTeam').onclick = toTeam;
 $('doorYes').onclick = () => { S.doorSure = true; $('doorAsk').hidden = true; showDesign(); }; for (const [b, tool] of [['doorNo', 'door'], ['wayNo', 'way'], ['windowNo', 'window']]) $(b).onclick = () => { $('doorAsk').hidden = true; pickTool(tool); drawRooms(); $('trace').scrollIntoView({ block: 'center' }); }; $('nameNo').onclick = () => { $('doorAsk').hidden = true; $('trace').scrollIntoView({ block: 'center' }); }; $('back').onclick = () => { S.chosen = null; showRooms(); };
 for (const k of Object.keys(TOOLS)) $(k).onclick = () => { S.chosen = S.picked = null; $('doorAsk').hidden = true; pickTool(S.tool === k ? '' : k); drawRooms(); };
 $('unsureYes').onclick = () => answer((d) => change(() => settle(S.flat, d)));
-$('unsureNo').onclick = () => answer((d) => { if (d.list) dropGap(d.list, d.at); else if (d.what === 'dark') { pickTool('window'); drawRooms(); } else if (d.what === 'lost') { pickTool('add'); $('toolNote').textContent = 'Tap the middle of that room. If nothing is added there, our designer can read your plan.'; drawRooms(); } else if (d.what === 'unread') { const lack = missing(S.flat); change(() => { S.chosen = addRoom(S.flat, S.flat.unread[d.at], lack && lack !== 'door' ? lack : 'bedroom').id; }); } else if (d.what === 'beds') { $('unsure').hidden = true; $('toolNote').textContent = 'Tap a room to rename it. Two rooms read as one: Divide a room. A room without colour: Add a room.'; } else { const r = S.flat.rooms.find((q) => q.id === d.room); if (merged(r)) pickTool('cut'); else S.chosen = r.id; drawRooms(); $('unsure').hidden = true; if (S.chosen) $('kind').focus({ preventScroll: true }); } });
+$('unsureNo').onclick = () => answer((d) => { if (d.list) dropGap(d.list, d.at); else if (d.what === 'dark') { pickTool('window'); drawRooms(); } else if (d.what === 'lost') { pickTool('add'); $('toolNote').textContent = 'Tap the middle of that room. If nothing is added there, our designer can read your plan.'; drawRooms(); } else if (d.what === 'unread') { if (!addAt(...S.flat.unread[d.at].at)) { pickTool('add'); $('toolNote').textContent = 'Tap the middle of that room. If nothing is added there, our designer can read your plan.'; drawRooms(); } } else if (d.what === 'beds') { $('unsure').hidden = true; $('toolNote').textContent = 'Tap a room to rename it. Two rooms read as one: Divide a room. A room without colour: Add a room.'; } else { const r = S.flat.rooms.find((q) => q.id === d.room); if (merged(r)) pickTool('cut'); else S.chosen = r.id; drawRooms(); $('unsure').hidden = true; if (S.chosen) $('kind').focus({ preventScroll: true }); } });
 $('unsureTeam').onclick = toTeam; $('unsureMove').onclick = () => answer((d) => moveGap(d.list, d.at));
 $('gapMove').onclick = () => moveGap(S.picked.list, S.picked.at); $('gapDrop').onclick = () => dropGap(S.picked.list, S.picked.at); $('gapDone').onclick = () => { const g = S.picked; S.picked = null; if (S.flat[g.list][g.at].unsure) change(() => { delete S.flat[g.list][g.at].unsure; }); else drawRooms(); };
 $('gapWide').onclick = () => { const g = S.picked; change(() => { const o = S.flat.openings[g.at]; setWide(S.flat, o, !o.wide); delete o.unsure; }); };
