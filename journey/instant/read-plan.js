@@ -752,7 +752,7 @@ export function edgesOf(rects) {
 
 /** A thin dark line or its edge passes here. */
 /** Where there is ink on the sheet (any, ink), where it is a thin line (line, drawn), and where it is no thicker than the leaf of a door (slim). */
-function sheetInk(g, W, H) {
+export function sheetInk(g, W, H) {
   const line = new Uint8Array(W * H), slim = new Uint8Array(W * H), any = new Uint8Array(W * H), at = (mask) => (x, y) => mask[Math.round(y) * W + Math.round(x)] === 1;
   const thin = (p, d, k) => { for (let e = -1; e < 2; e++) { const v = g[p + e * d]; if (v < 225 && g[p + (e - k) * d] - v > 12 && g[p + (e + k) * d] - v > 12) return true; } return false; };
   for (let p = 0; p < any.length; p++) any[p] = g[p] < 190 ? 1 : 0;
