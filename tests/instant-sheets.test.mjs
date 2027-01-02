@@ -146,3 +146,17 @@ test('a photo keeps the colour of a timber floor and the grey wall on it', () =>
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const wood = x > 150 && x < 450 && y > 80 && y < 320, wall = wood && Math.abs(x - 300) < 4; px.set((wall ? [148, 148, 148] : wood ? [201, 170, 122] : [250, 250, 248]).map((v) => v * lit(x)), (y * W + x) * 4); }
   const out = flatten(px, W, H), at = (x, y) => [...out.slice((y * W + x) * 4, (y * W + x) * 4 + 3)]; assert.ok(at(300, 200)[1] < 175, 'the wall stays grey'); assert.ok(at(220, 200)[0] - at(220, 200)[2] > 50, 'the floor stays brown'); assert.ok(at(560, 200)[1] > 235, 'the paper is white');
 });
+
+test('a photo is made straight by the edges of the paper, and a name that is half hidden is still read', async () => {
+  const { straighten } = await import('../journey/instant/straight.js'), { spelled } = await import('../journey/instant/lettering.js'), W = 900, H = 700, px = new Uint8ClampedArray(W * H * 4);
+  // a white sheet on a brown table, seen from one side: its top edge falls to the right and its bottom edge rises
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const u = (x - 60) / 780, top = 50 + u * 16, low = 650 - u * 16, paper = x > 60 && x < 840 && y > top && y < low, v = (y - top) / (low - top), line = paper && u > 0.1 && u < 0.9 && [0.15, 0.5, 0.85].some((k) => Math.abs(v - k) < 0.006); px.set(paper ? (line ? [30, 30, 30, 255] : [232, 232, 230, 255]) : [120, 85, 60, 255], (y * W + x) * 4); }
+  const out = straighten(px, W, H), at = (x, from, to) => { let best = 255, row = 0; for (let y = from; y < to; y++) if (out[(y * W + x) * 4] < best) { best = out[(y * W + x) * 4]; row = y; } return row; };
+  for (const [from, to] of [[90, 210], [540, 620]]) assert.ok(Math.abs(at(200, from, to) - at(700, from, to)) <= 3, `${at(200, from, to)} ${at(700, from, to)}`);
+  assert.deepEqual(['ARD', 'VICE', 'LIVI', 'TER'].map((text) => spelled({ text, confidence: 90 })), ['YARD', 'SERVICE', 'LIVING', 'TER']);
+});
+
+test('letters that gave no name are asked about, except DINING beside LIVING', () => {
+  const room = (id, kind, x) => ({ id, kind, rects: [[x, 0, x + 4000, 4000]], area: 16 }), f = { rooms: [room('r1', 'living', 0), room('r2', 'kitchen', 4000)], windows: [], openings: [] }, said = [{ kind: 'living', x: 800, y: 800 }, { kind: 'kitchen', x: 4800, y: 800 }];
+  doubtNames(f, said, true, [{ t: 'DIN', x: 2400, y: 800 }, { t: 'CE', x: 7200, y: 2800 }, { t: 'Y', x: 6900, y: 3000 }]); assert.deepEqual(f.rooms.map((r) => r.unsure), [undefined, 'letters']);
+});
