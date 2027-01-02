@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import vm from 'node:vm';
 
 import { printedArea } from '../journey/instant/area.js';
-import { openWays, printedRooms, soundDoors, splitNamedRooms } from '../journey/instant/by-words.js';
+import { openWays, printedRooms, soundDoors, splitNamedRooms, yardDoors } from '../journey/instant/by-words.js';
 import { addRoom, linkRooms, missing, setMainDoor } from '../journey/instant/edit.js';
 import { doubtNames, oneOfEach, takeNames } from '../journey/instant/doubts.js';
 import { growRoom } from '../journey/instant/grow.js';
@@ -168,7 +168,17 @@ test('sizes printed on the plan are weighed against what was read, and never win
   const said = (k, x) => ({ t: (k).toFixed(2), x, y: 200 }), areas = [said(16.2, 250), said(12.96, 700), said(9.72, 1050), said(6, 1350)], row = [[2000, 100], [2500, 350], [3000, 655.6], [2500, 961.2]].map(([t, x]) => ({ t: String(t), x, y: -20 }));
   const s = printedScale(flat(), [...areas, ...row]); assert.ok(Math.abs(s.f - 0.9) < 0.005); assert.deepEqual([s.by, s.clash, s.odd], ['both', false, ['r4']]);
   assert.equal(printedScale(flat(), areas.slice(0, 2)), null); assert.equal(printedScale(flat(), [...areas, ...row.map((w) => ({ ...w, x: w.x * 1.3 }))]).clash, true);
+  // A size read without its point (7.21 as 721), still tells that a room is too large, but it never sets the scale
+  const lost = printedScale(flat(), [...areas.slice(0, 3), { ...areas[3], t: '721' }, ...row]); assert.deepEqual([lost.odd, Math.abs(lost.f - 0.9) < 0.005], [['r4'], true]);
   const f = { ...flat(), printed: { f: 0.9, by: 'both', clash: false } }, d = doubts(f).find((q) => q.what === 'size'); assert.match(question(f, d).text, /about 81 square metres, not 100/); settle(f, d); assert.equal(f.sqm, 81); assert.equal(f.rooms[0].rects[0][2], 4500); assert.ok(!doubts(f).some((q) => q.what === 'size'));
+});
+
+test('the door to the yard is found in its glass wall; where it is not, the customer is asked', () => {
+  const room = (id, kind, x) => ({ id, kind, area: 7, rects: [[x, 0, x + 2000, 3000]] }), flat = () => ({ rooms: [room('r1', 'yard', 0), room('r2', 'kitchen', 2100)], windows: [], openings: [{ a: 'r1', b: 'r2', dir: 'y', at: 2050, from: 0, to: 3000 }] });
+  // a bright pane between two thin lines at x 200..210, with a door from y 100 to 180
+  const glass = (gap) => (x, y) => { const at = Math.round(x), here = Math.round(y); if (at < 200 || at > 210) return 230; if (gap && here >= 100 && here <= 180) return 235; return at < 203 || at > 207 ? 170 : 255; };
+  const door = flat(), none = flat(); yardDoors(door, glass(true), 0, 10); yardDoors(none, glass(false), 0, 10); const [o] = door.openings;
+  assert.ok(Math.abs(o.from - 1000) < 60 && Math.abs(o.to - 1800) < 60 && !o.unsure, `${o.from} ${o.to}`); assert.equal(none.openings[0].unsure, true);
 });
 
 test('a name on a dark timber floor is kept for the text reader, and the floor is not taken for ink', () => {
@@ -180,7 +190,7 @@ test('a name on a dark timber floor is kept for the text reader, and the floor i
 });
 
 test('what a door leaves of a name still counts: BEDROOM, HOUSEHOLD, BATH/WC', () => {
-  for (const [text, name] of [['OOM', 'OOM'], ['HOUS', 'HOUSEHOLD'], ['THWC', 'BATH'], ['IWC', 'WC'], ['MAI', 'MAIN']]) assert.equal(spelled({ text, confidence: 90 }), name);
+  for (const [text, name] of [['OOM', 'OOM'], ['HOUS', 'HOUSEHOLD'], ['THWC', 'BATH'], ['IWC', 'WC'], ['MAI', 'MAIN'], ['ROOM', 'ROOM']]) assert.equal(spelled({ text, confidence: 90 }), name);
   const words = (list) => bedrooms(list.map(([t, x, y]) => ({ t, x, y })), 12).map((w) => w.t);
   assert.deepEqual(words([['OOM', 300, 100], ['KITCHEN', 300, 300]]), ['BEDROOM', 'KITCHEN']); assert.deepEqual(words([['LIVING', 260, 100], ['OOM', 300, 100]]), ['LIVING', 'OOM']);
 });

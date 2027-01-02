@@ -11,7 +11,7 @@ const away = (a, b) => { let row = Array.from({ length: b.length + 1 }, (_, j) =
 /** A word as the text reader saw it, { text, confidence }, put right when it is nearly a room name. Empty when it is only noise. */
 export function spelled({ text, confidence }) {
   const t = text.toUpperCase().replace(/[^A-Z]/g, ''); if (/^I?W+[CGE]+$/.test(t)) return 'WC'; if (/^(.?ATH|BATH?.?|A?THI|B?A?T?HI?WC)$/.test(t) || (/^BA.?$/.test(t) && confidence > 60) || /^.{0,3}H\s?\/(WC)?$/i.test(text.trim())) return 'BATH'; if (/^MA(I|[IL1T]?N)$/.test(t)) return 'MAIN'; if (/^BEDR/.test(t)) return 'BEDROOM'; if (/^(HOU|HOUS|.OUSE|HOLD|OLD)$/.test(t)) return 'HOUSEHOLD'; if (/^.?.?TCH/.test(t)) return 'KITCHEN';
-  const part = t.length < 3 ? [] : SPELL.filter((n) => n !== 'MASTER' && t.length * 2 >= n.length && (n.startsWith(t) || n.endsWith(t) || (t.length > 3 && n.includes(t)))); if (part.length === 1) return part[0];   // a door or a wall hides the rest
+  const part = t.length < 3 || t === 'ROOM' ? [] : SPELL.filter((n) => n !== 'MASTER' && t.length * 2 >= n.length && (n.startsWith(t) || n.endsWith(t) || (t.length > 3 && n.includes(t)))); if (part.length === 1) return part[0];   // a door or a wall hides the rest
   const near = t.length < 4 ? null : SPELL.map((n) => [away(t, n), n]).sort((a, b) => a[0] - b[0])[0];
   return near && near[0] <= near[1].length / 3.4 ? near[1] : confidence > 40 ? text : '';
 }

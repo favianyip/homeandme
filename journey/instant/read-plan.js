@@ -15,7 +15,7 @@ import { closeWays, fillHollow, findWays, sheetWalls, swings } from './doorways.
 import { factsOf, settle } from './names.js';
 import { doubtNames, oneOfEach, takeNames } from './doubts.js';
 import { printedScale } from './area.js';
-import { addNamedRooms, agreement, besideDoor, clearSwings, dropStray, findSwings, oneDoorPerBath, joinUnnamed, openWays, printedRooms, readGate, readFaintDoors, readSheetDoors, readSheetWindows, splitNamedRooms, soundDoors, fillCorners } from './by-words.js';
+import { addNamedRooms, agreement, besideDoor, clearSwings, dropStray, findSwings, oneDoorPerBath, joinUnnamed, openWays, printedRooms, readGate, readFaintDoors, readSheetDoors, readSheetWindows, splitNamedRooms, soundDoors, fillCorners, yardDoors } from './by-words.js';
 import { roomsByLines } from './by-lines.js';
 import { addPassages, reachWalls, secondBath } from './grow.js';
 
@@ -722,7 +722,7 @@ export function readPlan(rgba, W, H, { sqm = 90, words = [], trace = null } = {}
     const inRoom = (r, m) => r.rects.some((q) => m.x * mm > q[0] && m.x * mm < q[2] && m.y * mm > q[1] && m.y * mm < q[3]), printed = printedRooms(words, mm), wardrobe = (m) => m.kind === 'bath' && m.n < 2 && home.rooms.some((r) => inRoom(r, m) && printed.some((o) => ['main', 'bedroom'].includes(o.kind) && inRoom(r, o)));
     const said = marks.length ? marks : printed.filter((m) => !wardrobe(m)), names = said.filter((m) => m.kind !== 'air').length > 3 && said.map((m) => ({ kind: m.kind, x: m.x * mm, y: m.y * mm }));
     if (names && !marks.length) { addNamedRooms(home, g2, W2, H2, M, mm, said); takeNames(home, names); splitNamedRooms(home, home.rooms.some((r) => r.kind === 'kitchen') ? said.filter((m) => m.kind !== 'living') : said, mm, (x, y) => tone(x, y) < 170, M, tone); oneOfEach(home, names); } else if (names) takeNames(home, names);
-    freePassage(home); if (!marks.length) freeBalcony(home, at(drawn), at(tone)); soundDoors(home); oneDoorPerBath(home); openWays(home, sheet(), W2, H2, M, mm); if (names) doubtNames(home, names, marks.length > 0, words.map((w) => ({ t: w.t, x: w.x * mm, y: w.y * mm })));
+    freePassage(home); if (!marks.length) { freeBalcony(home, at(drawn), at(tone)); yardDoors(home, tone, M, mm); } soundDoors(home); oneDoorPerBath(home); openWays(home, sheet(), W2, H2, M, mm); if (names) doubtNames(home, names, marks.length > 0, words.map((w) => ({ t: w.t, x: w.x * mm, y: w.y * mm })));
     // sizes printed on the plan never win by themselves: where they say something else than what was read, the customer is asked
     const size = printedScale(home, words); if (size && (size.clash || Math.abs(size.f - 1) > 0.03)) home.printed = { f: +size.f.toFixed(4), by: size.by, clash: size.clash };
     for (const id of size ? size.odd : []) { const room = home.rooms.find((q) => q.id === id); room.unsure ||= 'area'; }
@@ -853,16 +853,17 @@ function readWindows(flat, r, g, M, mm) {
     // outside within a wall's reach of this edge?
     const step = 40, marks = [];
     for (let t = e.from + step / 2; t < e.to; t += step) {
-      let dark = 0, line = 0, n = 0, clear = true, was = false;
+      let dark = 0, line = 0, n = 0, clear = true, was = false, run = 0, full = 0;
       for (let o = 20; o <= 420; o += mm) {
         const px = Math.round((e.dir === 'y' ? e.at + e.out * o : t) / mm + M), py = Math.round((e.dir === 'y' ? t : e.at + e.out * o) / mm + M);
         if (px < 0 || py < 0 || px >= W || py >= H) break;
         const p = py * W + px, l = r.cut.rooms[p];
         if (r.ids.has(l) && o > 60) { clear = false; break; }
-        if (o <= 260) { n++; if (r.wall[p] && !r.seal.sealed[p]) dark++; const ink = g[p] < 200; if (ink && !was) line++; was = ink; }
+        if (o <= 260) { n++; if (r.wall[p] && !r.seal.sealed[p]) dark++; const ink = g[p] < 200; if (ink && !was) line++; was = ink; full = Math.max(full, run = ink ? run + 1 : 0); }
       }
+      // ink through the full depth is wall, also where the gap was closed a little too far
       const sealed = (() => { for (let o = -60; o <= 260; o += mm) { const px = Math.round((e.dir === 'y' ? e.at + e.out * o : t) / mm + M), py = Math.round((e.dir === 'y' ? t : e.at + e.out * o) / mm + M); if (px >= 0 && py >= 0 && px < W && py < H && (r.seal.sealed[py * W + px] === 1 || (r.cut.beyond[py * W + px] && o < 60))) return true; } return false; })();
-      marks.push(clear && (sealed || (r.way.includes('lines') && line >= 3 && dark < n)) ? 1 : 0);
+      marks.push(clear && full * mm < 150 && (sealed || (r.way.includes('lines') && line >= 3 && dark < n)) ? 1 : 0);
     }
     let from = -1, miss = 0;
     const done = (i) => {

@@ -25,7 +25,9 @@ function agreed(list) {
 export function printedScale(flat, words) {
   const mm = flat.mmPerPx, steps = [], row = words.filter((w) => /^\d{3,4}$/.test(w.t) && +w.t >= 300).sort((a, b) => a.x - b.x);
   for (const a of row) { const b = row.find((o) => o.x > a.x && Math.abs(o.y - a.y) < 8 && !words.some((w) => w !== a && w !== o && w.x > a.x && w.x < o.x && Math.abs(w.y - a.y) < 12)); if (b && +a.t % 25 === 0 && +b.t % 25 === 0) steps.push((+a.t + +b.t) / 2 / ((b.x - a.x) * mm)); }
-  const areas = flat.rooms.flatMap((r) => { const here = words.filter((w) => /^\d{1,2}\.\d{1,2}$/.test(w.t) && +w.t > 1 && r.rects.some((q) => w.x * mm > q[0] && w.x * mm < q[2] && w.y * mm > q[1] && w.y * mm < q[3])); return here.length === 1 ? [{ id: r.id, t: here[0].t, area: r.area, f: Math.sqrt(+here[0].t / r.area) }] : []; });
-  const along = agreed(steps), inside = agreed(areas.map((q) => q.f)); if (!along && !inside) return null; const { f, n } = along || inside, clash = !!along && !!inside && Math.abs(along.f / inside.f - 1) > 0.06;
+  // 8.95 is now and then read as 895: a room's size without its point, where it can be no measure of a wall
+  const sized = (r) => words.filter((w) => r.rects.some((q) => w.x * mm > q[0] && w.x * mm < q[2] && w.y * mm > q[1] && w.y * mm < q[3])).flatMap((w) => { const point = /^\d{1,2}\.\d{1,2}$/.test(w.t) && +w.t > 1, lost = /^\d{3,4}$/.test(w.t) && +w.t % 25 > 0 && +w.t / 100 > r.area * 0.5 && +w.t / 100 < r.area * 2; return point || lost ? [{ t: point ? w.t : (+w.t / 100).toFixed(2), lost }] : []; });
+  const areas = flat.rooms.flatMap((r) => { const here = sized(r); return here.length === 1 ? [{ id: r.id, ...here[0], area: r.area, f: Math.sqrt(+here[0].t / r.area) }] : []; });
+  const along = agreed(steps), inside = agreed(areas.filter((q) => !q.lost).map((q) => q.f)); if (!along && !inside) return null; const { f, n } = along || inside, clash = !!along && !!inside && Math.abs(along.f / inside.f - 1) > 0.06;
   return { f, n, by: along && inside ? 'both' : along ? 'measures' : 'areas', clash, odd: clash ? [] : areas.filter((q) => ['', 1, 2, 3, 4].every((d) => Math.abs(+(d + q.t) / (q.area * f * f) - 1) > 0.15)).map((q) => q.id) };   // the text reader drops a first digit now and then
 }

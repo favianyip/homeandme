@@ -205,10 +205,18 @@ function doorInGlass(cut, tone, M, mm) {
   const across = cut.dir === 'x', far = Math.round(130 / mm), step = Math.max(mm, 15), stretch = []; let all = 0, glass = 0;
   for (let t = cut.from + 60; t < cut.to - 60; t += step) {
     const line = []; for (let o = -far; o <= far; o++) line.push(across ? tone(t / mm + M, cut.at / mm + o + M) : tone(cut.at / mm + o + M, t / mm + M));
-    const pane = line.some((v, i) => i > 1 && i < line.length - 2 && v > Math.min(...line.slice(Math.max(0, i - 4), i)) + 30 && v > Math.min(...line.slice(i + 1, i + 5)) + 30); all++; if (pane || Math.min(...line) < 90) { glass++; stretch.push(null); } else stretch.push(t);
+    const pane = line.some((v, i) => i > 1 && i < line.length - 2 && v > Math.min(...line.slice(Math.max(0, i - 4), i)) + 42 && v > Math.min(...line.slice(i + 1, i + 5)) + 42); all++; if (pane || Math.min(...line) < 90) { glass++; stretch.push(null); } else stretch.push(t);
   }
   let best = null, from = null; for (const t of [...stretch, null]) { if (t !== null) { from ??= t; best = !best || t - from > best[1] - best[0] ? [from, t] : best; } else from = null; }
-  return best && glass > all * 0.25 && best[1] - best[0] > 550 && best[1] - best[0] < 1300 ? [best[0] - 70, best[1] + 70] : null;   // with its frame
+  return best && glass > all * 0.25 && best[1] - best[0] > 550 && best[1] - best[0] < 1300 ? best : null;
+}
+
+/** The way from the kitchen to its yard is a door, often in a glass partition. Read as wide as the yard, it is looked for once more; where it is not found the customer is asked. */
+export function yardDoors(flat, tone, M, mm) {
+  for (const o of flat.openings) {
+    const kinds = [o.a, o.b].map((id) => (flat.rooms.find((r) => r.id === id) || {}).kind); if (o.path || o.to - o.from < 1200 || !kinds.includes('yard') || !kinds.includes('kitchen')) continue;
+    const door = doorInGlass(o, tone, M, mm); if (door) Object.assign(o, { from: Math.round(door[0]), to: Math.round(door[1]), wide: false }); else o.unsure = true;
+  }
 }
 
 /** Two different names in one room: it is divided at the wall drawn between them, or else at its narrowest place, where the door
