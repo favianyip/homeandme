@@ -115,7 +115,10 @@ export function drawBent(flat, seen) {
     if (!bendWall(flat, r.id, path.map((p) => p.map(Math.round)))) continue;
     const here = (w) => { if (w.room !== r.id || !w.path) return false; const m = mix(w.path[0], w.path.at(-1), 0.5); return path.some((p, i) => i && nearest(path[i - 1], p, m).far < 200); }, marked = flat.windows.filter(here);
     if (seen.as === 'wall') flat.windows = flat.windows.filter((w) => !here(w)); else if (!marked.length || seen.as === 'glass') {
-      const panes = faces(path).filter((f) => long(f) > 600).map((f) => { const w = lay({ room: r.id }, slice(f, 100, long(f) - 100), r); if (!marked.length) w.unsure = true; return w; }); if (panes.length) flat.windows = [...flat.windows.filter((w) => !here(w)), ...panes];
+      for (const f of faces(path)) if (long(f) > 600) {
+        const pane = lay({ room: r.id }, slice(f, 100, long(f) - 100), r), part = marked.filter((w) => f.some((p, i) => i && nearest(f[i - 1], p, mix(w.path[0], w.path.at(-1), 0.5)).far < 50)); if (marked.length && !part.length) continue;
+        if (!marked.length) pane.unsure = true; flat.windows = [...flat.windows.filter((w) => !part.includes(w)), pane];
+      }
     } else if (!seen.as) for (const w of marked) w.unsure = true;
     return r;
   } return null;
