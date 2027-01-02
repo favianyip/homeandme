@@ -21,7 +21,8 @@ export function removeRoom(flat, id) { flat.rooms = flat.rooms.filter((r) => r.i
 
 /** Rooms that stand next to this one, with at most a wall between them. */
 export function neighbours(flat, id) { const room = flat.rooms.find((r) => r.id === id); return flat.rooms.filter((r) => r !== room && between(room, r).length); }
-function between(a, b) {
+/** The strips of wall between two rooms. */
+export function between(a, b) {
   const out = [], eb = edgesOf(b.rects);
   for (const e of edgesOf(a.rects)) for (const f of eb) {
     if (e.dir !== f.dir || e.out === f.out) continue; const gap = (f.at - e.at) * e.out, from = Math.max(e.from, f.from), to = Math.min(e.to, f.to); if (gap < -2 || gap > 350 || to - from < 500) continue;
@@ -69,7 +70,7 @@ export function setMainDoor(flat, x, y, width = 950) {
   flat.windows = flat.windows.filter((w) => w.room !== door.b || w.dir !== door.dir || Math.abs(w.at - door.at) > 300 || Math.min(w.to, door.to) - Math.max(w.from, door.from) < 50); return true;
 }
 
-/** Every room needs a way in. A room without one gets a door to the neighbour it most likely belongs to. */
+/** Every room needs a way in. A room without one gets a door to the neighbour it most likely belongs to, marked unsure: the customer is asked. */
 const WAY = { bath: ['main', 'hall', 'kitchen', 'living', 'yard', 'bedroom'], yard: ['kitchen', 'living', 'hall'], kitchen: ['living', 'hall'], balcony: ['living', 'main'] }, MOSTLY = ['hall', 'living', 'kitchen', 'main', 'bedroom', 'yard'];
 export function linkRooms(flat) {
   for (let n = 0; n < flat.rooms.length; n++) {
@@ -77,7 +78,7 @@ export function linkRooms(flat) {
     let best = null; for (const r of flat.rooms) if (!met.has(r.id)) for (const q of flat.rooms) if (met.has(q.id)) for (const b of between(r, q)) {
       const dir = b[2] - b[0] > b[3] - b[1] ? 'x' : 'y', from = dir === 'x' ? b[0] : b[1], to = dir === 'x' ? b[2] : b[3], i = (WAY[r.kind] || MOSTLY).indexOf(q.kind), s = (i < 0 ? 9 : i) + (to - from < 900 ? 4 : 0); if (!best || s < best.s) best = { s, a: q.id, b: r.id, dir, at: Math.round(dir === 'x' ? (b[1] + b[3]) / 2 : (b[0] + b[2]) / 2), from, to };
     }
-    if (!best) return flat; const { s, ...way } = best, half = Math.min(way.to - way.from - 100, 850) / 2, mid = (way.from + way.to) / 2; flat.openings.push({ ...way, from: Math.round(mid - half), to: Math.round(mid + half) });
+    if (!best) return flat; const { s, ...way } = best, half = Math.min(way.to - way.from - 100, 850) / 2, mid = (way.from + way.to) / 2; flat.openings.push({ ...way, from: Math.round(mid - half), to: Math.round(mid + half), unsure: true });
   }
   return flat;
 }

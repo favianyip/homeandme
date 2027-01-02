@@ -12,7 +12,8 @@
 
 import { closeWays, fillHollow, findWays, sheetWalls, swings } from './doorways.js';
 import { factsOf, settle } from './names.js';
-import { addNamedRooms, agreement, dropStray, oneDoorPerBath, joinUnnamed, printedRooms, readGate, readSheetDoors, readSheetWindows, splitNamedRooms, soundDoors, fillCorners } from './by-words.js';
+import { addNamedRooms, agreement, besideDoor, clearSwings, dropStray, findSwings, oneDoorPerBath, joinUnnamed, printedRooms, readGate, readFaintDoors, readSheetDoors, readSheetWindows, splitNamedRooms, soundDoors, fillCorners } from './by-words.js';
+import { roomsByLines } from './by-lines.js';
 import { addPassages, reachWalls, secondBath } from './grow.js';
 
 export const FORMAT = 'hnm-flat-v1';
@@ -572,7 +573,7 @@ function withoutMeasures(g, W, H, mm) {
   for (const [n, len, d, e] of [[W, H, W, 1], [H, W, 1, W]]) for (let a = 4; a < n - 4; a++) for (let from = -1, last = -1, b = 0; b <= len; b++) {
     const p = a * e + b * d; if (b < len && dark(p)) { if (from < 0) from = b; last = b; continue; } if (from < 0 || (b < len && b - last < 4)) continue;
     const beside = (k) => { let c = 0; for (let t = from; t <= last; t++) if (dark(a * e + t * d + k * e)) c++; return c > (last - from) * 0.4; };
-    if (last - from > long) { let alone = true; for (let k = 3; k <= wide && alone; k++) for (const s of [k, -k]) if (a + s > 0 && a + s < n && beside(s)) { alone = false; break; } if (alone) for (let t = from; t <= last; t++) for (const s of [-1, 0, 1]) out[a * e + t * d + s * e] = 255; }
+    if (last - from > long) { let alone = true; for (let k = 3; k <= wide && alone; k++) for (const s of [k, -k]) if (a + s > 0 && a + s < n && beside(s)) { alone = false; break; } if (alone) for (let t = from; t <= last; t++) if (!dark(a * e + t * d - 4 * e) || !dark(a * e + t * d + 4 * e)) for (const s of [-1, 0, 1]) out[a * e + t * d + s * e] = 255; }   // what it crosses stays
     from = -1;
   }
   return out;
@@ -596,6 +597,7 @@ export function readPlan(rgba, W, H, { sqm = 90, words = [], trace = null } = {}
   // white margin so the outside surrounds the plan even when it was cropped tight
   const M = Math.round(Math.max(W, H) * 0.09), W2 = W + 2 * M, H2 = H + 2 * M, g2 = new Uint8Array(W2 * H2).fill(paperTone(g, W, H));
   dropCaptions(g, W, H); for (let y = 0; y < H; y++) g2.set(g.subarray(y * W, y * W + W), (y + M) * W2 + M);
+  let lines = null; const sheet = () => (lines ||= sheetInk(g2, W2, H2));
   const seen = new Map(), wallsAt = (way, mm) => { const key = way.name + mm; if (!seen.has(key)) seen.set(key, wallMask(g2, W2, H2, way, mm).wall); return seen.get(key); };
   const gaps = new Map(), waysAt = (way, mm) => { const key = way.name + mm; if (!gaps.has(key)) gaps.set(key, findWays(wallsAt(way, mm), g2, W2, H2, mm)); return gaps.get(key); };
   // of several readings the one that makes the most sense as a home is kept
@@ -603,9 +605,21 @@ export function readPlan(rgba, W, H, { sqm = 90, words = [], trace = null } = {}
   const marks = printed(words, rgba, W, H, sqm), full = () => !marks.length || !!home && home.agrees >= marks.filter((m) => m.kind !== 'air').length - 2;
   const enough = sqm < 52 ? 9.5 : sqm < 78 ? 17 : 20;   // a full home with every room in a usual place scores this much
   let best = null, home = null;
+  if (marks.length) {
+    // a sheet with printed names is read by its lines first; each round the rooms found give a better scale
+    const first = Math.sqrt((sqm * 1.5e6) / (W * H)), wide = clearSwings(findSwings(sheet(), W2, H2, first, [400, 1300]), sheet(), W2), usual = wide.length > 3 ? 850 / wide.map((d) => d.r).sort((a, b) => a - b)[wide.length >> 1] : first;
+    for (const start of [usual, first]) {
+      let mm = start, last = null; if (home && home.agrees >= marks.filter((m) => m.kind !== 'air').length) break;
+      for (let round = 0; round < 5; round++) {
+        const r = roomsByLines(g2, wide, W2, H2, M, mm, sqm, marks); if (!r) break; last = r;
+        const scale = scaleOf(r); if (Math.abs(scale / mm - 1) < 0.03) break; mm = Math.min(mm * 1.35, Math.max(mm * 0.74, scale));
+      }
+      if (last) { last.score = scoreRead(last); name([last]); }
+    }
+  }
   // rooms drawn without furniture look as empty as the paper outside: a plan that makes no sense is read again, stricter
   for (const [way, strict] of WAYS.filter((w) => !marks.length || NAMED.includes(w.name)).flatMap((w) => [[w, false], [w, true]])) {
-    if (home && full() && (home.likeness > enough || (home.way === 'solid' && way.name !== 'solid' && home.score > 20 && home.likeness > enough * 0.25))) break;
+    if (home && full() && (home.way === 'names' || home.likeness > enough || (home.way === 'solid' && way.name !== 'solid' && home.score > 20 && home.likeness > enough * 0.25))) break;
     if (strict && best && best.score > 19) continue;
     // first scale guess from the box of all thick ink
     let mm = 0, tries = [];
@@ -637,7 +651,7 @@ export function readPlan(rgba, W, H, { sqm = 90, words = [], trace = null } = {}
     const cuts = tries.sort((a, b) => b.score - a.score).slice(0, 2); name(cuts.filter((t) => t.score > best.score - 6));
   }
   if (home) {
-    let mm = home.mmPerPx; const ink = (x, y) => g2[Math.round(y) * W2 + Math.round(x)] < 190, line = thinLine(g2, W2, H2), named = marks.length && home.way !== 'solid';
+    let mm = home.mmPerPx; const { ink, drawn: line } = sheet(), named = marks.length && home.way !== 'solid';
     if (marks.length) {
       const clean = withoutMeasures(g2, W2, H2, mm), wall = (x, y) => clean[Math.round(y) * W2 + Math.round(x)] < 190, inMm = (x, y) => wall(x / mm + M, y / mm + M);
       const before = footOf(home); addNamedRooms(home, g2, W2, H2, M, mm, marks); dropStray(home, marks, mm); splitNamedRooms(home, printedRooms(words, mm, true), mm, wall, M); reachWalls(home, inMm, mm); secondBath(home, inMm, mm); addPassages(home, inMm, mm);
@@ -645,10 +659,12 @@ export function readPlan(rgba, W, H, { sqm = 90, words = [], trace = null } = {}
     }
     // solid walls stop at a doorway: their doors and windows are seen already
     if (named) fillCorners(home, ink, M, mm);
-    const gate = (marks.length || !home.openings.some((o) => o.a === 'out' || o.b === 'out')) && readGate(home, line, ink, W2, H2, M, mm, marks);
+    const gate = (marks.length || !home.openings.some((o) => o.a === 'out' || o.b === 'out')) && readGate(home, sheet(), W2, H2, M, mm, marks);
+    if (home.way === 'names') { const main = home.openings.find((o) => o.a === 'out'); if (main) home.openings = home.openings.filter((o) => o === main || !besideDoor(o, main)); }
     const shut = (q) => q.kind !== 'hall' && !home.openings.some((o) => o.a === q.id || o.b === q.id);
-    if (named || (gate && marks.length && home.rooms.some(shut))) readSheetDoors(home, line, ink, M, mm, marks, gate, named ? null : home.rooms.filter(shut));
-    if (named) { readSheetWindows(home, ink, M, mm); }
+    if (named || (gate && marks.length && home.rooms.some(shut))) readSheetDoors(home, line, ink, M, mm, marks, gate, named && home.way !== 'names' ? null : home.rooms.filter(shut));
+    if (home.way === 'names') readFaintDoors(home, ink, M, mm);
+    if (named) readSheetWindows(home, ink, M, mm, home.way === 'names' ? findSwings(sheet(), W2, H2, mm, [330, 700]) : []);
   }
   if (home) { soundDoors(home); oneDoorPerBath(home); } return home || { ok: false, reason: 'no-rooms' };
 }
@@ -689,6 +705,7 @@ function finish(r, g, M, words, marks, rgba, W0, H0) {
   if (!wet.size && !marks.length) splitByFloor(flat, colour, M, mm);
   readThickness(flat, r, M, mm);
   nameRooms(flat, words, mm, wet, marks);
+  if (r.kinds) for (const [id, kind] of r.kinds) { const q = flat.rooms.find((z) => z.id === names.get(id)); if (q) q.kind = kind; }   // each of these rooms was found by its printed name
   flat.likeness = +(flat.likeness - (r.lost || 0) * 40).toFixed(2);   // floor shut in by walls with no way in: a door was missed
   return flat;
 }
@@ -734,6 +751,15 @@ export function edgesOf(rects) {
 }
 
 /** A thin dark line or its edge passes here. */
+/** Where there is ink on the sheet (any, ink), where it is a thin line (line, drawn), and where it is no thicker than the leaf of a door (slim). */
+function sheetInk(g, W, H) {
+  const line = new Uint8Array(W * H), slim = new Uint8Array(W * H), any = new Uint8Array(W * H), at = (mask) => (x, y) => mask[Math.round(y) * W + Math.round(x)] === 1;
+  const thin = (p, d, k) => { for (let e = -1; e < 2; e++) { const v = g[p + e * d]; if (v < 225 && g[p + (e - k) * d] - v > 12 && g[p + (e + k) * d] - v > 12) return true; } return false; };
+  for (let p = 0; p < any.length; p++) any[p] = g[p] < 190 ? 1 : 0;
+  for (let y = 4; y < H - 4; y++) for (let x = 4; x < W - 4; x++) { const p = y * W + x; line[p] = thin(p, 1, 2) || thin(p, W, 2) ? 1 : 0; slim[p] = line[p] || thin(p, 1, 3) || thin(p, W, 3) ? 1 : 0; }
+  return { line, slim, any, drawn: at(line), ink: at(any) };
+}
+
 const thinLine = (g, W, H) => (x, y) => { x = Math.round(x); y = Math.round(y); if (x < 3 || y < 3 || x > W - 4 || y > H - 4) return false; const p = y * W + x; for (const d of [1, W]) for (const e of [-1, 0, 1]) { const v = g[p + e * d]; if (v < 225 && g[p + (e - 2) * d] - v > 12 && g[p + (e + 2) * d] - v > 12) return true; } return false; };
 
 /** The front door: a short gap in the outer wall that is not a window. */

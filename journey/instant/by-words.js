@@ -1,6 +1,6 @@
 // Home & Me instant design: reads a plan by the names printed on it. An official HDB sheet writes a name in every room, so each
 // name is one room. Walls on such a sheet are thin double lines that run on through doorways, so the doors are found by their swing.
-import { addRoom } from './edit.js';
+import { addRoom, between } from './edit.js';
 import { growRoom } from './grow.js';
 import { applySplit, areaOf, cutsOf, edgesOf, mainPart, roomAt, splitRects } from './read-plan.js';
 
@@ -62,9 +62,9 @@ function swingDoors(edges, drawn, ink, mm) {
 const behind = (flat) => (dir, at, mid, out, not) => { for (let k = 60; k <= 660; k += 60) { const q = dir === 'x' ? roomAt(flat, mid, at + out * k) : roomAt(flat, at + out * k, mid); if (q && q.id !== not) return q; } return null; };
 
 /** Doors on a sheet with printed names: the swing says where each door is, and the main door is the one that leads out of the flat.
- *  gate: the main door is known already. only: the rooms that still need a door, when the others have theirs. */
+ *  gate: the main door is known already, and so it is when the sheet was read by its lines and has one. only: the rooms that still need a door, when the others have theirs. */
 export function readSheetDoors(flat, drawn, ink, M, mm, marks, gate, only) {
-  const front = gate && flat.openings.pop();
+  const known = gate || flat.way === 'names' ? flat.openings.findIndex((o) => o.a === 'out') : -1, front = known >= 0 && flat.openings.splice(known, 1)[0];
   const p = (v) => v / mm + M, doors = [];
   const edges = flat.rooms.flatMap((room) => edgesOf(room.rects).map((e) => ({ room, out: e.out, horiz: e.dir === 'x', at: p(e.at), lo: p(e.from), hi: p(e.to) })));
   const beyond = behind(flat);
@@ -79,42 +79,77 @@ export function readSheetDoors(flat, drawn, ink, M, mm, marks, gate, only) {
   flat.openings = flat.openings.filter((o) => o.b);
   const rank = (d) => { const k = kindAt(d.room), wide = d.to - d.from, hall = marks.filter((m) => m.kind === 'air').some((m) => { const a = d.dir === 'x' ? m.y * mm : m.x * mm, b = d.dir === 'x' ? m.x * mm : m.y * mm; return Math.abs(a - d.at) < 2200 && b > d.from - 3500 && b < d.to + 3500; }); return d.sure * 0.2 + (k.includes('living') ? 3 : k.includes('balcony') ? 2 : k.length ? -5 : 1) + (wide > 780 ? 1 : wide < 700 ? -2 : 0) + (hall ? 1.5 : 0); };
   const way = !front && doors.filter((d) => !d.other && rank(d) > 2).sort((a, b) => rank(b) - rank(a))[0]; if (front) flat.openings.push(front); else if (way) add(way, 'out', way.room.id); else if (usual) flat.openings.push(usual);
-  for (const d of doors) if (d.other && !near(d) && (!only || only.includes(d.room) || only.includes(d.other)) && !(d.of.twin && (d.of.twin === way?.of || (d.of.twin.lines < d.of.lines && doors.some((t) => t.of === d.of.twin && t.other))))) add(d, d.room.id, d.other.id);
+  for (const d of doors) if (d.other && !near(d) && !(front && besideDoor(d, front)) && (!only || only.includes(d.room) || only.includes(d.other)) && !(d.of.twin && (d.of.twin === way?.of || (d.of.twin.lines < d.of.lines && doors.some((t) => t.of === d.of.twin && t.other))))) add(d, d.room.id, d.other.id);
 }
+
+/** Every door drawn open on a sheet (sheetInk of read-plan.js): a leaf and its quarter circle. { horiz, side, turn, t, a, r, sure, swing }: shut, the leaf runs
+ *  along the line a from its hinge t to t + turn * r. Any ink counts under words printed over a swing. */
+export function findSwings({ line, slim, any, ink }, W, H, mm, [least, most] = [720, 1080]) {
+  const px = (v) => Math.round(v / mm), small = px(least), large = px(most), dots = [], seen = [];
+  for (let d = 9; d < 84; d += 5) dots.push([Math.cos((d * Math.PI) / 180), Math.sin((d * Math.PI) / 180)]);
+  for (const horiz of [true, false]) {
+    const da = horiz ? W : 1, dt = horiz ? 1 : W, arcs = new Map(), at = (look, t, a) => (horiz ? look(t, a) : look(a, t)), on = (t, a) => slim[horiz ? Math.round(a) * W + t : t * W + Math.round(a)], leaf = (t, a, side, r, most = 0) => { for (let k = 0.25; k < 0.95; k += 0.15) { const y = a + side * r * k; if (!on(t, y) && !on(t + 1, y) && !on(t - 1, y) && (--most < 0 || (!at(ink, t, y) && !at(ink, t + 1, y) && !at(ink, t - 1, y)))) return false; } return true; };
+    const ring = (at0, side, turn, r) => { let arc = arcs.get(r * 4 + side + 2 + (turn > 0 ? 1 : 0)); if (!arc) arcs.set(r * 4 + side + 2 + (turn > 0 ? 1 : 0), arc = dots.map(([c, s]) => Math.round(side * r * s) * da + Math.round(turn * r * c) * dt)); let miss = 0, fine = 0; for (const o of arc) { if (line[at0 + o]) fine++; else if (!any[at0 + o] && ++miss > 2) return -1; } return fine > dots.length / 2 ? miss : -1; };
+    const swing = (t, a, side, turn, r) => { t = Math.round(t); a = Math.round(a); if (t - r < 2 || a - r < 2 || t + r > (horiz ? W : H) - 3 || a + r > (horiz ? H : W) - 3) return 0; const miss = ring(a * da + t * dt, side, turn, r); return miss >= 0 && leaf(t, a, side, r, 2) ? 1 - miss / dots.length : 0; };
+    // most places have no leaf: asked first, in one step for each point along it
+    const steps = [-1, 1].map((side) => [0.25, 0.4, 0.55, 0.7, 0.85].map((k) => Math.round(side * small * k) * da)), stands = (p, side) => { for (const o of steps[side < 0 ? 0 : 1]) if (!slim[p + o] && !slim[p + o + dt] && !slim[p + o - dt]) return false; return true; };
+    for (let a = small; a < (horiz ? H : W) - small; a++) for (let t = small; t < (horiz ? W : H) - small; t++) for (const side of [-1, 1]) if (stands(a * da + t * dt, side)) for (const turn of [-1, 1]) for (let r = small; r <= large; r++) {
+      const sure = swing(t, a, side, turn, r), same = sure && seen.find((q) => q.horiz === horiz && q.side === side && q.turn === turn && Math.hypot(q.t - t, q.a - a) < px(150) && Math.abs(q.r - r) < px(80)); if (!sure || (same && same.sure >= sure)) continue;
+      if (same) Object.assign(same, { t, a, r, sure }); else seen.push({ horiz, side, turn, t, a, r, sure, swing });
+    }
+  }
+  return seen;
+}
+
+/** Only the swings that stand clear: a door's quarter circle has empty floor on both sides, letters and hatching have not. Of several
+ *  that cover the same floor the best stays, with its twin: the same swing read from its other wall. */
+export function clearSwings(swings, { any }, W) {
+  const kept = [], box = (s) => { const b = [Math.min(s.t, s.t + s.turn * s.r), Math.min(s.a, s.a + s.side * s.r)]; const [x, y] = s.horiz ? b : b.reverse(); return [x, y, x + s.r, y + s.r]; };
+  for (const s of swings) { let n = 0, free = 0; for (const k of [0.55, 0.7, 0.82, 1.15, 1.25]) for (let d = 15; d < 80; d += 8) { const t = s.t + s.turn * s.r * k * Math.cos((d * Math.PI) / 180), a = s.a + s.side * s.r * k * Math.sin((d * Math.PI) / 180), p = s.horiz ? Math.round(a) * W + Math.round(t) : Math.round(t) * W + Math.round(a); n++; if (!any[p]) free++; } s.clear = s.sure + free / n; s.free = free / n; }
+  for (const s of swings.filter((q) => q.sure > 0.86 && q.free > 0.78).sort((a, b) => b.clear - a.clear)) {
+    const b = box(s); if (kept.some((o) => { const c = box(o), over = Math.max(0, Math.min(b[2], c[2]) - Math.max(b[0], c[0])) * Math.max(0, Math.min(b[3], c[3]) - Math.max(b[1], c[1])); return over > 0.35 * Math.min(s.r, o.r) ** 2 && !twins(s, o); })) continue; kept.push(s);
+  }
+  return kept;
+}
+const tips = (s) => (s.horiz ? [s.t, s.a, s.t + s.turn * s.r, s.a + s.side * s.r] : [s.a, s.t, s.a + s.side * s.r, s.t + s.turn * s.r]);
+/** How wide the narrow second leaf is that meets this one, in pixels: the doorway is as wide as both. 0 when there is none. */
+export function secondLeaf({ side, turn, t, a, r, swing }, mm) {
+  let extra = 0, clear = 0.85; const px = (v) => Math.round(v / mm), off = Math.max(2, px(40));
+  for (let q = px(200); q <= px(520); q++) for (let e = -off; e <= off; e++) for (let o = -off; o <= off; o++) { const s = swing(t + turn * (r + q) + e, a + o, side, -turn, q); if (s > clear) { clear = s; extra = q + e * turn; } }
+  return extra;
+}
+
+/** One quarter circle read twice: from each of the two walls that meet at its hinge. */
+export const twins = (s, o) => { const p = tips(s), q = tips(o); return s.horiz !== o.horiz && p.every((v, i) => Math.abs(v - q[i]) < s.r * 0.3); };
 
 /** A main door is drawn with its gate: a leaf that swings one way and, across the same gap, a second leaf or two half leaves that swing
  *  the other way. Words such as UP or DROP may be printed over a swing, and a leaf may lie along a wall, so any ink counts there, but
  *  half of it must be a thin line.
  *  Gives { horiz, at, lo, hi, sure } in pixels, best first. */
-function gatedDoors(drawn, ink, W, H, mm) {
-  const px = (v) => Math.round(v / mm), small = px(720), large = px(1080), near = Math.max(2, px(90)), dots = [], seen = [], found = [], line = new Uint8Array(W * H); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (drawn(x, y)) line[y * W + x] = 1;
-  const thin = (x, y) => line[Math.round(y) * W + Math.round(x)] === 1;
-  for (let d = 9; d < 84; d += 5) dots.push([Math.cos((d * Math.PI) / 180), Math.sin((d * Math.PI) / 180)]);
-  for (const horiz of [true, false]) {
-    const at = (look, t, a) => (horiz ? look(t, a) : look(a, t)), leaf = (t, a, side, r, most = 0) => { for (let k = 0.25; k < 0.95; k += 0.15) { const y = a + side * r * k; if (!at(thin, t, y) && !at(thin, t + 1, y) && !at(thin, t - 1, y) && (--most < 0 || (!at(ink, t, y) && !at(ink, t + 1, y) && !at(ink, t - 1, y)))) return false; } return true; };
-    const swing = (t, a, side, turn, r) => { let miss = 0, fine = 0; for (const [c, s] of dots) { const x = t + turn * r * c, y = a + side * r * s; if (at(thin, x, y)) fine++; else if (!at(ink, x, y) && ++miss > 2) return 0; } return fine > dots.length / 2 && leaf(t, a, side, r, 2) ? 1 - miss / dots.length : 0; };
-    for (let a = small; a < (horiz ? H : W) - small; a++) for (let t = small; t < (horiz ? W : H) - small; t++) for (const side of [-1, 1]) if (leaf(t, a, side, small)) for (const turn of [-1, 1]) for (let r = small; r <= large; r++) {
-      const sure = swing(t, a, side, turn, r), same = sure && seen.find((q) => q.horiz === horiz && q.side === side && q.turn === turn && Math.hypot(q.t - t, q.a - a) < px(150) && Math.abs(q.r - r) < px(80)); if (!sure || (same && same.sure >= sure)) continue;
-      if (same) Object.assign(same, { t, a, r, sure }); else seen.push({ horiz, side, turn, t, a, r, sure, swing });
-    }
-  }
+function gatedDoors(sheet, W, H, mm) {
+  const near = Math.max(2, Math.round(90 / mm)), px = (v) => Math.round(v / mm), found = [], step = Math.max(1, Math.round(10 / mm)), seen = findSwings(sheet, W, H, mm);
   for (const { horiz, side, turn, t, a, r, sure, swing } of seen) {
     let best = null; const keep = (s, level) => { if (s && (!best || s > best.s)) best = { s, level }; };
-    for (let o = -near * 2; o <= px(420); o++) for (let d = -near; d <= near; d++) {
-      const level = a - side * o; for (let q = r - near; q <= r + near; q++) keep(swing(t + d, level, -side, turn, q), level);
-      for (let q = (r >> 1) - near; q <= (r >> 1) + near; q++) { const one = swing(t + d, level, -side, turn, q); if (one) for (let e = -near; e <= near; e++) keep(Math.min(one, swing(t + turn * r + e, level, -side, -turn, q)), level); }
+    for (let o = -near * 2; o <= px(420); o += step) for (let d = -near; d <= near; d += step) {
+      const level = a - side * o; for (let q = r - near; q <= r + near; q += step) keep(swing(t + d, level, -side, turn, q), level);
+      for (let q = (r >> 1) - near; q <= (r >> 1) + near; q += step) { const one = swing(t + d, level, -side, turn, q); if (one) for (let e = -near; e <= near; e += step) keep(Math.min(one, swing(t + turn * r + e, level, -side, -turn, q)), level); }
     }
-    if (best) found.push({ horiz, at: (a + best.level) / 2, lo: Math.min(t, t + turn * r), hi: Math.max(t, t + turn * r), sure: sure + best.s });
+    if (!best) continue;
+    const end = t + turn * (r + secondLeaf({ side, turn, t, a, r, swing }, mm));
+    found.push({ horiz, at: (a + best.level) / 2, lo: Math.min(t, end), hi: Math.max(t, end), sure: sure + best.s });
   }
   return found.sort((a, b) => b.sure - a.sure);
 }
 
+/** A door that is only the open leaf of the main door, standing at a right angle to it. */
+export const besideDoor = (o, main) => o.dir !== main.dir && o.at > main.from - 200 && o.at < main.to + 200 && Math.abs((o.from + o.to) / 2 - main.at) < main.to - main.from;
+
 /** The main door by its gate. It opens into the living room, a hall or a balcony, and on its other side is no room with a name. Floor
  *  that ran out through the doorway is taken off the home. Gives true when it was found. */
-export function readGate(flat, drawn, ink, W, H, M, mm, marks) {
+export function readGate(flat, sheet, W, H, M, mm, marks) {
   const named = (rects) => marks.filter((m) => rects.some((c) => m.x * mm > c[0] && m.x * mm < c[2] && m.y * mm > c[1] && m.y * mm < c[3])).map((m) => m.kind), size = (rects) => rects.reduce((n, c) => n + (c[2] - c[0]) * (c[3] - c[1]), 0) / 1e6;
   let best = null;
-  for (const d of gatedDoors(drawn, ink, W, H, mm).filter((q) => q.sure > 1.9)) {
+  for (const d of gatedDoors(sheet, W, H, mm).filter((q) => q.sure > 1.9)) {
     const i = d.horiz ? 1 : 0, at = (d.at - M) * mm, from = (d.lo - M) * mm, to = (d.hi - M) * mm;
     // the floor on one side of the door: the room there, and the part of it that lies past the line of the door
     const floor = (s) => { for (let k = 100; k <= 1500; k += 100) { const t = (from + to) / 2, room = d.horiz ? roomAt(flat, t, at + s * k) : roomAt(flat, at + s * k, t); if (room) return { room, rects: clip(room.rects, i, at, s, from, to) }; } return null; };
@@ -228,6 +263,46 @@ export function oneDoorPerBath(flat) {
   for (const o of flat.openings) delete o.swing;
 }
 
+/** Rooms that still have no way in: a folding door, a sliding door, or a swing that words are printed over, is looked for along the walls
+ *  they share with their neighbours. Less of it is seen than of a clear door, so it is marked unsure and the customer is asked.
+ *  A kitchen or a balcony needs its way to the rooms people walk through, also when another door of it was seen. ink(x, y) in pixels. */
+export function readFaintDoors(flat, ink, M, mm) {
+  const on = (x, y) => { for (const [i, j] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) if (ink(x + i, y + j)) return true; return false; };
+  const PAST = { kitchen: ['living', 'hall'], balcony: ['living', 'main', 'bedroom'] };
+  for (const room of flat.rooms) {
+    const to = PAST[room.kind], next = flat.rooms.filter((q) => q !== room && (!to || to.includes(q.kind))), ways = flat.openings.filter((o) => o.a === room.id || o.b === room.id);
+    if (['living', 'hall'].includes(room.kind) || ways.some((o) => !to || next.some((q) => q.id === o.a || q.id === o.b))) continue;
+    let best = null; const keep = (door) => { if (!best || door.sure > best.sure) best = door; };
+    for (const q of next) for (const b of between(room, q)) {
+      const across = b[2] - b[0] > b[3] - b[1], [lo, hi, near, far] = across ? [b[0], b[2], b[1], b[3]] : [b[1], b[3], b[0], b[2]], put = (look) => (t, a) => (across ? look(t / mm + M, a / mm + M) : look(a / mm + M, t / mm + M));
+      const wall = { a: room.id, b: q.id, dir: across ? 'x' : 'y', at: Math.round((near + far) / 2) }; for (const look of [foldedOrSwung, slidOpen]) { const way = look(put(look === slidOpen ? ink : on), lo, hi, near, far, mm); if (way) keep({ ...wall, ...way }); }
+    }
+    if (best) { const { sure, ...door } = best; flat.openings.push({ ...door, unsure: true }); }
+  }
+}
+
+/** The zigzag of a folding door, or part of a swing, beside the wall from lo to hi between near and far. at(t, a): a line passes here. */
+function foldedOrSwung(at, lo, hi, near, far, mm) {
+  let best = null; const seen = (points) => points.reduce((n, [t, a]) => n + at(t, a), 0) / points.length, steps = Array.from({ length: 14 }, (_, i) => (i + 1) / 15);
+  for (let wide = 600; wide <= 950; wide += 50) for (let from = lo - 50; from + wide <= hi + 50; from += Math.max(mm, 15)) for (const side of [-1, 1]) for (const face of [side < 0 ? near : far, (near + far) / 2]) {
+    const keep = (sure) => { if (sure > 0.68 && (!best || sure > best.sure)) best = { sure, from: Math.round(from), to: Math.round(from + wide) }; };
+    for (const tall of [0.36, 0.43, 0.5]) { const halves = [0, 1].map((h) => seen(steps.filter((k) => (k < 0.5 ? 0 : 1) === h).map((k) => [from + k * wide, face + side * (k < 0.5 ? k : 1 - k) * 2 * tall * wide]))); keep(Math.min(...halves) - 0.05); }
+    for (const turn of [-1, 1]) { const hinge = turn > 0 ? from : from + wide; if (seen(steps.map((k) => [hinge, face + side * wide * (0.15 + k * 0.8)])) > 0.85) keep(seen(steps.map((k) => [hinge + turn * wide * Math.cos(k * Math.PI / 2), face + side * wide * Math.sin(k * Math.PI / 2)]))); }
+  }
+  return best;
+}
+
+/** The longest stretch where the wall itself stops and no more than one thin line, a sliding panel or a step in the floor, runs on. */
+function slidOpen(at, lo, hi, near, far, mm) {
+  let best = null, from = null, last = null, walls = 0;
+  for (let t = lo; t <= hi + mm; t += mm) {
+    let dark = 0, lines = 0, was = false; for (let a = near - 40; a <= far + 40; a += mm) { const now = at(t, a); if (now) { dark += mm; if (!was) lines++; } was = now; }
+    const open = t <= hi && lines < 2 && dark < 70; if (open) { from ??= t; last = t; continue; } if (t < hi) walls++; if (from === null || (t <= hi && t - last < 130)) continue;
+    if (last - from > 600 && last - from < 3600 && (!best || last - from > best.to - best.from)) best = { sure: 0.7, from: Math.round(from), to: Math.round(last) }; from = null;
+  }
+  return walls * mm > 150 ? best : null;
+}
+
 /** A name on the sheet without a room: the space around the name becomes that room. */
 export function addNamedRooms(flat, gray, W, H, M, mm, marks) {
   const dark = (most) => (x, y) => { const i = Math.round(x / mm + M), j = Math.round(y / mm + M); return i >= 0 && j >= 0 && i < W && j < H && gray[j * W + i] < most; };
@@ -238,23 +313,34 @@ export function addNamedRooms(flat, gray, W, H, M, mm, marks) {
   }
 }
 
-/** Windows on a sheet with printed names: where the outer wall is drawn with a pane between its two lines. A room with no such place
- *  keeps the windows seen before. */
-export function readSheetWindows(flat, ink, M, mm) {
+/** Windows on a sheet with printed names: where the outer wall is drawn with a pane between its two lines, or with panes that swing out.
+ *  leaves: small swings. A living room or a bedroom with no such place keeps a likely one, marked unsure. */
+export function readSheetWindows(flat, ink, M, mm, leaves = []) {
   const step = 50, beyond = behind(flat), seen = flat.windows; flat.windows = [];
   for (const room of flat.rooms) {
-    const found = [], maybe = []; for (const e of edgesOf(room.rects)) {
-      const free = []; let from = null, last = null; const end = () => { if (from !== null && last - from >= 550) found.push({ room: room.id, dir: e.dir, at: e.at, out: e.out, from: Math.round(from), to: Math.round(last) }); from = null; };
+    const found = [], maybe = [], lit = ['living', 'main', 'bedroom'].includes(room.kind), ways = flat.openings.filter((o) => o.a === room.id || o.b === room.id); for (const e of edgesOf(room.rects)) {
+      // the edge of a counter or a sink: the same room runs on to the wall beside it
+      const i = e.dir === 'x' ? 1 : 0, nook = !lit && room.rects.some((r) => { const past = e.out > 0 ? r[i + 2] - e.at : e.at - r[i]; return past > 150 && past < 900; }); if (nook) continue;
+      const free = [], put = (from, to) => found.push({ room: room.id, dir: e.dir, at: e.at, out: e.out, from: Math.round(from), to: Math.round(to) });
+      // the open leaf of a door that lies along a wall is one line more, not a pane
+      const leaf = (t) => ways.some((o) => o.dir !== e.dir && Math.abs(o.at - t) < 1e4 && besideDoor({ dir: e.dir, at: e.at, from: t, to: t }, o));
+      let from = null, last = null; const end = () => { if (from !== null && last - from >= 550) put(from, last); from = null; };
       for (let t = e.from + step; t < e.to; t += step) {
         let lines = 0, solid = 0, n = 0, was = false; for (let o = -140; o <= 330; o += mm / 2) { const now = e.dir === 'x' ? ink(t / mm + M, (e.at + e.out * o) / mm + M) : ink((e.at + e.out * o) / mm + M, t / mm + M); if (now && !was) lines++; was = now; n++; if (now) solid++; }
-        const open = solid < n * 0.5 && !beyond(e.dir, e.at, t, e.out, room.id) && !flat.openings.some((o) => o.dir === e.dir && Math.abs(o.at - e.at) < 450 && t > o.from - 100 && t < o.to + 100), pane = open && lines > 2; free.push(open && lines ? solid / n : -9);
+        const open = solid < n * 0.5 && !leaf(t) && !beyond(e.dir, e.at, t, e.out, room.id) && !flat.openings.some((o) => o.dir === e.dir && Math.abs(o.at - e.at) < 450 && t > o.from - 100 && t < o.to + 100), pane = open && lines > 2; free.push(open && lines ? solid / n : -9);
         if (pane) { if (from === null) from = t; last = t; } else if (from !== null && t - last > 200) end();
       }
       end();
+      // panes that swing out stand side by side, with nothing but open air before them
+      const air = (t) => [300, 700, 1100, 1500].every((o) => !roomAt(flat, ...(e.dir === 'x' ? [t, e.at + e.out * o] : [e.at + e.out * o, t])));
+      const panes = leaves.map((s) => ({ side: s.side, horiz: s.horiz, at: ((s.a - M) * mm - e.at) * e.out, lo: (Math.min(s.t, s.t + s.turn * s.r) - M) * mm, hi: (Math.max(s.t, s.t + s.turn * s.r) - M) * mm })).filter((s) => s.horiz === (e.dir === 'x') && s.side === e.out && s.at > -100 && s.at < 450 && s.lo > e.from - 100 && s.hi < e.to + 100 && air((s.lo + s.hi) / 2)).sort((p, q) => p.lo - q.lo);
+      const rows = []; for (const q of panes) { const row = rows[rows.length - 1]; if (row && q.lo - row.hi < 250) { row.hi = Math.max(row.hi, q.hi); row.n++; } else rows.push({ lo: q.lo, hi: q.hi, n: 1 }); }
+      for (const q of rows) if (q.n > 1 && q.hi - q.lo > 800 && !ways.some((o) => o.dir === e.dir && Math.abs(o.at - e.at) < 450 && o.from < q.hi && o.to > q.lo)) { for (const w of found.filter((w) => w.at === e.at && w.dir === e.dir && w.from < q.hi && w.to > q.lo)) { found.splice(found.indexOf(w), 1); q.lo = Math.min(q.lo, w.from); q.hi = Math.max(q.hi, w.to); } put(Math.max(q.lo, e.from + 60), Math.min(q.hi, e.to - 60)); }
       for (let i = 0; i + 24 <= free.length; i++) maybe.push({ ink: free.slice(i, i + 24).reduce((a, b) => a + b, 0), room: room.id, dir: e.dir, at: e.at, out: e.out, from: Math.round(e.from + (i + 1) * step), to: Math.round(e.from + (i + 24) * step) });
     }
+    const before = seen.filter((w) => w.room === room.id);
     // a living room or a bedroom always has one: on a small picture its thin lines run together, and it is the darkest part of the wall
-    if (!found.length && ['living', 'main', 'bedroom'].includes(room.kind)) { const { ink: dark, ...best } = maybe.sort((a, b) => b.ink - a.ink)[0] || { ink: -1 }; if (dark > 0) found.push(best); }
-    flat.windows.push(...(found.length ? found : seen.filter((w) => w.room === room.id)));
+    if (!found.length && lit) { const { ink: dark, ...best } = maybe.sort((a, b) => b.ink - a.ink)[0] || { ink: -1 }; if (flat.way === 'names' && before.length) found.push({ ...before.sort((a, b) => b.to - b.from - a.to + a.from)[0], unsure: true }); else if (dark > 0) found.push(flat.way === 'names' ? { ...best, unsure: true } : best); }
+    flat.windows.push(...(found.length || flat.way === 'names' ? found : before));
   }
 }
