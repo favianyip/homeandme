@@ -4,17 +4,17 @@ import { addRoom, between } from './edit.js';
 import { growRoom } from './grow.js';
 import { applySplit, areaOf, cutsOf, edgesOf, mainPart, roomAt, splitRects } from './read-plan.js';
 
-const KINDS = [['air', /^ACCESS|AIR.?CON|^LEDGE|CHUTE|REFUSE|CORRIDOR|^LIFT|^VOID/i], ['main', /MAIN|MASTER/i], ['shelter', /SHELTER|HOUSE-?\s*HOLD|^HS$/i], ['bath', /BATH|W\.?C\b|TOILET/i], ['yard', /YARD|UTILITY/i], ['kitchen', /KITCHEN/i], ['living', /LIVING/i], ['dining', /DINING/i], ['study', /STUDY/i], ['balcony', /BALCONY/i], ['store', /STORE/i], ['bedroom', /BED/i]];
+const KINDS = [['air', /^ACCESS|AIR.?CON|^LEDGE|CHUTE|REFUSE|CORRIDOR|^LIFT|^VOID/i], ['main', /MAIN|MASTER/i], ['shelter', /SHELTER|HOUSE-?\s*HOLD|^HS$/i], ['bath', /BATH|W\.?C\b|TOILET/i], ['yard', /YARD|UTILITY|^SERVICE$/i], ['kitchen', /KITCHEN/i], ['living', /LIVING/i], ['dining', /DINING/i], ['study', /STUDY/i], ['balcony', /BALCONY/i], ['store', /STORE/i], ['bedroom', /BED/i]];
 const kindOf = (t) => (KINDS.find(([, re]) => re.test(t)) || [])[0];
 /** Words that stand together name one room: MAIN + BEDROOM, BATH / WC, KITCHEN / DINING, ACCESS BALCONY. The first of a pair wins. */
-const SAME = { 'main-bedroom': 1, 'bath-bath': 1, 'kitchen-dining': 1, 'living-dining': 1, 'air-balcony': 1, 'air-air': 1, 'kitchen-yard': 1, 'shelter-shelter': 1, 'living-living': 1, 'main-main': 1 };
+const SAME = { 'main-bedroom': 1, 'bath-bath': 1, 'kitchen-dining': 1, 'living-dining': 1, 'air-balcony': 1, 'air-air': 1, 'kitchen-yard': 1, 'shelter-shelter': 1, 'living-living': 1, 'main-main': 1, 'yard-yard': 1, 'yard-balcony': 1 };
 
 /** Printed room names: { kind, x, y } in pixels. mm: millimetres per pixel. */
 export function printedRooms(words, mm, study = false) {
   const marks = []; const all = words.map((w) => ({ t: w.t, kind: kindOf(w.t), x: w.x, y: w.y, n: 1, said: [w.t] })).filter((w) => w.kind && (study || w.kind !== 'study'));
   for (const w of all) {
     const far = (o) => Math.hypot(o.x - w.x, o.y - w.y) * mm, air = (o) => o.kind === 'air' || w.kind === 'air'; if (marks.some((o) => o.said.includes(w.t) && far(o) < 400)) continue;
-    const m = marks.filter((o) => !o.said.includes(w.t) && (SAME[o.kind + '-' + w.kind] || SAME[w.kind + '-' + o.kind]) && Math.abs(o.x - w.x) * mm < (air(o) ? 2600 : 1300) && Math.abs(o.y - w.y) * mm < 560).sort((p, q) => far(p) - far(q))[0];
+    const m = marks.filter((o) => !o.said.includes(w.t) && (SAME[o.kind + '-' + w.kind] || SAME[w.kind + '-' + o.kind]) && Math.abs(o.x - w.x) * mm < (air(o) ? 2600 : Math.abs(o.y - w.y) * mm < 200 && o.kind === 'main' ? 1600 : 1300) && Math.abs(o.y - w.y) * mm < 560).sort((p, q) => far(p) - far(q))[0];
     if (!m) { marks.push({ ...w }); continue; } if (!SAME[m.kind + '-' + w.kind]) m.kind = w.kind; m.x = (m.x * m.n + w.x) / (m.n + 1); m.y = (m.y * m.n + w.y) / (m.n + 1); m.n++; m.said.push(w.t);
   }
   // dining on its own: part of the living room, unless that is printed elsewhere. Older flats have KITCHEN / DINING in one room

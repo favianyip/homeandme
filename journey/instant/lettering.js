@@ -10,7 +10,7 @@ const SPELL = ['KITCHEN', 'LIVING', 'DINING', 'BEDROOM', 'BATH', 'MASTER', 'TOIL
 const away = (a, b) => { let row = Array.from({ length: b.length + 1 }, (_, j) => j); for (let i = 1; i <= a.length; i++) { const next = [i]; for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] !== b[j - 1])); row = next; } return row[b.length]; };
 /** A word as the text reader saw it, { text, confidence }, put right when it is nearly a room name. Empty when it is only noise. */
 export function spelled({ text, confidence }) {
-  const t = text.toUpperCase().replace(/[^A-Z]/g, ''); if (/^W+[CGE]+$/.test(t)) return 'WC'; if (/^.?ATH$/.test(t)) return 'BATH'; if (/^MA[IL1]?N$/.test(t)) return 'MAIN'; if (/^BEDR/.test(t)) return 'BEDROOM';
+  const t = text.toUpperCase().replace(/[^A-Z]/g, ''); if (/^W+[CGE]+$/.test(t)) return 'WC'; if (/^(.?ATH|BAT?.?)$/.test(t)) return 'BATH'; if (/^MA[IL1]?N$/.test(t)) return 'MAIN'; if (/^BEDR/.test(t)) return 'BEDROOM';
   const near = t.length < 4 ? null : SPELL.map((n) => [away(t, n), n]).sort((a, b) => a[0] - b[0])[0];
   return near && near[0] <= near[1].length / 3.4 ? near[1] : confidence > 40 ? text : '';
 }
@@ -38,6 +38,16 @@ function shrink(gray, W, H, k) {
   const w = Math.round(W * k), h = Math.round(H * k), out = new Uint8Array(w * h);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let v = 0, n = 0; for (let b = Math.floor(y / k); b < Math.max(Math.floor(y / k) + 1, (y + 1) / k) && b < H; b++) for (let a = Math.floor(x / k); a < Math.max(Math.floor(x / k) + 1, (x + 1) / k) && a < W; a++) { v += gray[b * W + a]; n++; } out[y * w + x] = v / n; }
   return { gray: out, w, h };
+}
+
+/** Paint the floor over the letters of a coloured picture: each dot takes the lightest of the four nearest dots beside the letters. */
+export function paintOver(rgba, letters, W, H) {
+  const own = new Uint8Array(W * H), from = rgba.slice(), light = (p) => from[p * 4] + from[p * 4 + 1] + from[p * 4 + 2];
+  for (let y = 2; y < H - 2; y++) for (let x = 2; x < W - 2; x++) if (letters[y * W + x] < 250) for (let a = -2; a < 3; a++) own.fill(1, (y + a) * W + x - 2, (y + a) * W + x + 3);   // with their soft edge
+  for (let p = 0; p < own.length; p++) if (own[p]) {
+    let best = -1; const x = p % W; for (const [step, room] of [[-1, x], [1, W - 1 - x], [-W, Math.floor(p / W)], [W, H - 1 - Math.floor(p / W)]]) for (let d = 1; d <= Math.min(room, 60); d++) { const q = p + step * d; if (own[q]) continue; if (best < 0 || light(q) > light(best)) best = q; break; }
+    if (best >= 0) for (let k = 0; k < 3; k++) rgba[p * 4 + k] = from[best * 4 + k];
+  }
 }
 
 /** Words on a sheet of letters: { t, x, y }. One look misses a clear word now and then, so a smaller copy is read too; where the two

@@ -13,7 +13,7 @@
 import { freeBalcony, freePassage } from './run-on.js';
 import { closeWays, fillHollow, findWays, sheetWalls, swings } from './doorways.js';
 import { factsOf, settle } from './names.js';
-import { doubtNames } from './doubts.js';
+import { doubtNames, takeNames } from './doubts.js';
 import { addNamedRooms, agreement, besideDoor, clearSwings, dropStray, findSwings, oneDoorPerBath, joinUnnamed, printedRooms, readGate, readFaintDoors, readSheetDoors, readSheetWindows, splitNamedRooms, soundDoors, fillCorners } from './by-words.js';
 import { roomsByLines } from './by-lines.js';
 import { addPassages, reachWalls, secondBath } from './grow.js';
@@ -137,15 +137,15 @@ export function findPlans(rgba, W, H, { hard = false } = {}) {
     const all = pieces(grow(g.map((v) => (v < 200 ? 1 : 0)), W, H, 1.5), W, H).list.filter((c) => c && c.n > 9 * (c.x1 - c.x0 + c.y1 - c.y0)).map((c) => ({ x: c.x0, y: c.y0, w: c.x1 - c.x0 + 1, h: c.y1 - c.y0 + 1 })), whole = all.sort((a, b) => size(b) - size(a))[0];
     if (whole && size(whole) > W * H * 0.1 && !out.some((o) => o.sure && size(o) > size(whole) * 0.35)) return [{ ...whole, score: 1, sure: true }];
   }
-  // pale grey walls: the black walls of a shelter or a kitchen are not the plan when a third of its walls lie outside them
+  // pale grey walls: the black walls of a shelter or a kitchen are not the plan when many of its walls lie outside them
   if (hard === 'grow' && out.some((o) => o.sure)) {
     const solid = Uint8Array.from(g, (v, i) => (v < 200 && Math.max(rgba[i * 4], rgba[i * 4 + 1], rgba[i * 4 + 2]) - Math.min(rgba[i * 4], rgba[i * 4 + 1], rgba[i * 4 + 2]) < 30 ? 1 : 0));
     for (const b of drawings(g, W, H)) {
-      const mine = out.filter((o) => inside(o, b) > 0.6); if (!mine.some((o) => o.sure) || mine.some((o) => size(o) > size(b) * 0.85) || !drawn(rgba, W, b)) continue;
+      const mine = out.filter((o) => inside(o, b) > 0.6); if (!mine.some((o) => o.sure) || mine.some((o) => size(o) > size(b) * 0.85) || mine.filter((o) => size(o) > size(b) * 0.1).length > 1 || !drawn(rgba, W, b)) continue;
       const thick = open(solid, W, H, Math.max(b.w, b.h) * 0.003);   // on the plan of a whole storey the walls are thinner than this
       let all = 0, left = 0;
       for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) if (thick[y * W + x]) { all++; if (!mine.some((o) => x >= o.x && x <= o.x + o.w && y >= o.y && y <= o.y + o.h)) left++; }
-      if (left > all * 0.35 && all > size(b) * 0.02) { const pad = Math.round(Math.max(b.w, b.h) * 0.05), x = Math.max(0, b.x - pad), y = Math.max(0, b.y - pad); out = [...out.filter((o) => !mine.includes(o)), { x, y, w: Math.min(W, b.x + b.w + pad) - x, h: Math.min(H, b.y + b.h + pad) - y, score: 1, sure: true }]; }
+      if (left > all * 0.12 && all > size(b) * 0.02) { const pad = Math.round(Math.max(b.w, b.h) * 0.05), x = Math.max(0, b.x - pad), y = Math.max(0, b.y - pad); out = [...out.filter((o) => !mine.includes(o)), { x, y, w: Math.min(W, b.x + b.w + pad) - x, h: Math.min(H, b.y + b.h + pad) - y, score: 1, sure: true }]; }
     }
   }
   return out.sort((a, b) => b.sure - a.sure || b.score - a.score);
@@ -168,7 +168,8 @@ const apart = (W, door) => (p, q) => Math.max(W * 0.035, Math.min(Math.max(p.x1 
 /** What hangs together by its lines on a page, without words and a border around the page. */
 function drawings(g, W, H) {
   const list = pieces(grow(g.map((v) => (v < 200 ? 1 : 0)), W, H, 1.5), W, H).list.filter((c) => c && Math.max(c.x1 - c.x0, c.y1 - c.y0) > W * 0.12 && (c.x1 - c.x0 < W * 0.95 || c.y1 - c.y0 < H * 0.95));
-  return joinNear(list, apart(W, 0.13), () => ({})).map((c) => ({ x: c.x0, y: c.y0, w: c.x1 - c.x0 + 1, h: c.y1 - c.y0 + 1 }));
+  const big = (c) => Math.min(c.x1 - c.x0, c.y1 - c.y0) > W * 0.2, near = apart(W, 0.13);   // two large drawings with nothing between them are two homes
+  return joinNear(list, (p, q) => (big(p) && big(q) ? -Infinity : near(p, q)), () => ({})).map((c) => ({ x: c.x0, y: c.y0, w: c.x1 - c.x0 + 1, h: c.y1 - c.y0 + 1 }));
 }
 function plansIn(ink0, least, rgba, W, H, further = false) {
   const dark = new Uint8Array(W * H);
@@ -706,7 +707,11 @@ export function readPlan(rgba, W, H, { sqm = 90, words = [], trace = null } = {}
     if (home.way === 'names') readFaintDoors(home, ink, M, mm);
     if (named) readSheetWindows(home, ink, (x, y) => g2[Math.round(y) * W2 + Math.round(x)], M, mm, home.way === 'names' ? findSwings(sheet(), W2, H2, mm, [330, 700]) : []);
   }
-  if (home) { const { mmPerPx: mm } = home, { drawn } = sheet(), tone = (x, y) => g2[Math.round(y) * W2 + Math.round(x)], at = (f) => (x, y) => f(x / mm + M, y / mm + M); freePassage(home); if (!marks.length) freeBalcony(home, at(drawn), at(tone)); soundDoors(home); oneDoorPerBath(home); if (marks.length) doubtNames(home, marks.map((m) => ({ kind: m.kind, x: m.x * home.mmPerPx, y: m.y * home.mmPerPx }))); } return home || { ok: false, reason: 'no-rooms' };
+  if (home) { const { mmPerPx: mm } = home, { drawn } = sheet(), tone = (x, y) => g2[Math.round(y) * W2 + Math.round(x)], at = (f) => (x, y) => f(x / mm + M, y / mm + M); const said = marks.length ? marks : printedRooms(words, mm), names = said.filter((m) => m.kind !== 'air').length > 3 && said.map((m) => ({ kind: m.kind, x: m.x * mm, y: m.y * mm }));
+    if (names && !marks.length) { addNamedRooms(home, g2, W2, H2, M, mm, said); takeNames(home, names); splitNamedRooms(home, said.filter((m) => m.kind !== 'living'), mm, (x, y) => tone(x, y) < 170, M); }
+    freePassage(home); if (!marks.length) freeBalcony(home, at(drawn), at(tone)); soundDoors(home); oneDoorPerBath(home); if (names) doubtNames(home, names, marks.length > 0);
+  }
+  return home || { ok: false, reason: 'no-rooms' };
 }
 
 function finish(r, g, M, words, marks, rgba, W0, H0) {

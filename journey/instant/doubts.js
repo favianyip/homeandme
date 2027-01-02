@@ -72,15 +72,23 @@ export function question(flat, d) {
 /** Rooms whose name is only our guess: not printed on the plan where we could read it, and not yet confirmed by the customer. */
 export const guessed = (flat) => flat.rooms.filter((r) => !r.said && !r.sure);
 
-/** What the reader makes of the printed names: a room without one, or with two, may have the wrong borders. marks: { kind, x, y } in mm. */
-export function doubtNames(flat, marks) {
+/** A plan whose rooms were found by their walls, with the names that could be read on it. A room with one name takes it: BEDROOM can be what was read of MAIN BEDROOM. Only a shelter and a store are never
+ *  swapped without a question, because their walls say it too. */
+export function takeNames(flat, marks) {
+  for (const r of flat.rooms) { const said = new Set(marks.filter((m) => m.kind !== 'air' && inside(r, m.x, m.y)).map((m) => m.kind)), [kind] = said; if (said.size === 1 && kind !== r.kind && !(kind === 'bedroom' && r.kind === 'main') && !(['shelter', 'store'].includes(kind) && ['shelter', 'store'].includes(r.kind))) r.kind = kind; }
+}
+
+/** What the reader makes of the printed names: a room without one, or with two, may have the wrong borders. marks: { kind, x, y } in mm. all: a name can
+ *  be expected in every room. Without that only what was read counts, and a kitchen named in the living room can be a dry kitchen. */
+export function doubtNames(flat, marks, all = true) {
   flat.lost = marks.filter((m) => m.kind !== 'air' && !flat.rooms.some((r) => inside(r, m.x, m.y))).map(({ kind, x, y }) => ({ kind, x: Math.round(x), y: Math.round(y) }));
   for (const r of flat.rooms) {
     delete r.said; const here = marks.filter((m) => m.kind !== 'air' && inside(r, m.x, m.y)), said = new Set(here.map((m) => m.kind));
     // the same name twice, well apart: two bedrooms or two bathrooms in one
     const twice = here.some((m, i) => [...BEDS, 'bath'].includes(m.kind) && here.slice(i + 1).some((o) => o.kind === m.kind && Math.hypot(o.x - m.x, o.y - m.y) > 1300));
-    if (said.size > 1 || twice) r.unsure = 'two'; else if (!said.size && r.kind !== 'hall') r.unsure = 'unnamed'; else if (said.size && !said.has(r.kind)) r.unsure = 'other'; else if (said.size) r.said = true;
+    const dry = !all && said.size === 2 && said.has('living') && said.has('kitchen');
+    if ((said.size > 1 && !dry) || twice) r.unsure = 'two'; else if (all && !said.size && r.kind !== 'hall') r.unsure = 'unnamed'; else if (said.size && !said.has(r.kind) && !(!all && said.has('bedroom') && r.kind === 'main')) r.unsure = 'other'; else if (said.size) r.said = true;
   }
   // the edge of an air-con ledge runs along the wall like the lines of a window
-  for (const w of flat.windows) for (const m of marks) if (m.kind === 'air') { const [across, along] = w.dir === 'x' ? [m.y, m.x] : [m.x, m.y], far = (across - w.at) * w.out; if (far > 0 && far < 1600 && along > w.from - 600 && along < w.to + 600) w.unsure = true; }
+  if (all) for (const w of flat.windows) for (const m of marks) if (m.kind === 'air') { const [across, along] = w.dir === 'x' ? [m.y, m.x] : [m.x, m.y], far = (across - w.at) * w.out; if (far > 0 && far < 1600 && along > w.from - 600 && along < w.to + 600) w.unsure = true; }
 }

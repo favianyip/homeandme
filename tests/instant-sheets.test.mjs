@@ -7,11 +7,12 @@ import vm from 'node:vm';
 import { printedArea } from '../journey/instant/area.js';
 import { printedRooms, soundDoors, splitNamedRooms } from '../journey/instant/by-words.js';
 import { addRoom, linkRooms, missing, setMainDoor } from '../journey/instant/edit.js';
+import { doubtNames, takeNames } from '../journey/instant/doubts.js';
 import { growRoom } from '../journey/instant/grow.js';
-import { lettersOnly, readWords, spelled } from '../journey/instant/lettering.js';
+import { lettersOnly, paintOver, readWords, spelled } from '../journey/instant/lettering.js';
 import { freeBalcony, freePassage } from '../journey/instant/run-on.js';
 import { picturePdf } from '../journey/instant/small-pdf.js';
-import { cornersOf, pull, straighten } from '../journey/instant/straight.js';
+import { cornersOf, flatten, pull, straighten } from '../journey/instant/straight.js';
 import { sample, trial } from '../scripts/synthetic/score.mjs';
 
 const at = (t, x, y) => ({ t, x, y }), room = (id, kind, ...rects) => ({ id, kind, rects, area: rects.reduce((n, q) => n + ((q[2] - q[0]) * (q[3] - q[1])) / 1e6, 0) });
@@ -126,4 +127,22 @@ test('a balcony behind a wall with a glass door is a room of its own; a row of s
   freeBalcony(flat, (x, y) => front(y) && door(x), (x, y) => (front(y) && !door(x) ? 10 : 200)); assert.deepEqual(flat.rooms.map((r) => r.kind), ['living', 'balcony']);
   const way = flat.openings[1]; assert.ok(Math.abs(way.from - 1500) < 60 && Math.abs(way.to - 3500) < 60, 'the door is the glass, not the wall');
   const sofas = home(); freeBalcony(sofas, (x, y) => front(y), () => 200); assert.equal(sofas.rooms.length, 1);
+});
+
+test('letters on a coloured floor are painted over with that floor', () => {
+  const W = 40, H = 40, rgba = new Uint8ClampedArray(W * H * 4).fill(255), letters = new Uint8Array(W * H).fill(255); for (let p = 0; p < W * H; p++) rgba.set([190, 160, 110], p * 4);
+  for (let y = 12; y < 26; y++) { letters[y * W + 20] = 0; rgba.set([0, 0, 0], (y * W + 20) * 4); } paintOver(rgba, letters, W, H); assert.deepEqual([...rgba.slice((18 * W + 20) * 4, (18 * W + 20) * 4 + 3)], [190, 160, 110]);
+});
+
+test('a name that was read names the room, asks about a room that is missing, and never swaps a shelter and a store', () => {
+  const flat = () => ({ sqm: 90, mmPerPx: 10, openings: [], windows: [], rooms: [room('r1', 'living', [0, 0, 5000, 5000]), room('r2', 'bedroom', [5000, 0, 8000, 3000]), room('r3', 'store', [5000, 3000, 7000, 5000]), room('r4', 'main', [0, 5000, 4000, 8000])] });
+  const mark = (kind, x, y) => ({ kind, x, y }), said = [mark('living', 2500, 2500), mark('kitchen', 2500, 4500), mark('kitchen', 6000, 1000), mark('shelter', 6000, 4000), mark('bedroom', 2000, 6000), mark('bath', 9000, 1000)], f = flat();
+  takeNames(f, said); assert.deepEqual(f.rooms.map((r) => r.kind), ['living', 'kitchen', 'store', 'main']);
+  doubtNames(f, said, false); assert.deepEqual(f.lost.map((m) => m.kind), ['bath']); assert.deepEqual(f.rooms.map((r) => r.unsure), [undefined, undefined, 'other', undefined]);
+});
+
+test('a photo keeps the colour of a timber floor and the grey wall on it', () => {
+  const W = 600, H = 400, px = new Uint8ClampedArray(W * H * 4).fill(255), lit = (x) => 0.95 - 0.25 * (x / W);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const wood = x > 150 && x < 450 && y > 80 && y < 320, wall = wood && Math.abs(x - 300) < 4; px.set((wall ? [148, 148, 148] : wood ? [201, 170, 122] : [250, 250, 248]).map((v) => v * lit(x)), (y * W + x) * 4); }
+  const out = flatten(px, W, H), at = (x, y) => [...out.slice((y * W + x) * 4, (y * W + x) * 4 + 3)]; assert.ok(at(300, 200)[1] < 175, 'the wall stays grey'); assert.ok(at(220, 200)[0] - at(220, 200)[2] > 50, 'the floor stays brown'); assert.ok(at(560, 200)[1] > 235, 'the paper is white');
 });

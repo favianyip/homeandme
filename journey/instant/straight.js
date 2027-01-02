@@ -9,6 +9,12 @@ export function flatten(rgba, W, H) {
     const seen = []; for (let y = j * cell; y < Math.min(H, (j + 1) * cell); y += 2) for (let x = i * cell; x < Math.min(W, (i + 1) * cell); x += 2) seen.push(rgba[(y * W + x) * 4 + k]);
     seen.sort((a, b) => a - b); tone[(j * C + i) * 3 + k] = seen[Math.floor(seen.length * 0.9)];
   }
+  // timber is no yellow light: a cell much warmer than the lightest paper takes the light of the paper round it, or its floor would come out white and its walls pale
+  const warm = (n) => tone[n * 3] / Math.max(1, tone[n * 3 + 2]), light = [...Array(C * R).keys()].sort((a, b) => tone[b * 3 + 2] - tone[a * 3 + 2]).slice(0, Math.ceil(C * R * 0.2)).map(warm).sort((a, b) => a - b), usual = light[light.length >> 1];
+  for (let left = [...Array(C * R).keys()].filter((n) => warm(n) > usual * 1.15), own = new Set(left); left.length && left.length < C * R;) {
+    const got = []; for (const n of left) { const i = n % C, near = [i > 0 && n - 1, i < C - 1 && n + 1, n >= C && n - C, n < C * (R - 1) && n + C].filter((m) => m !== false && !own.has(m)); if (near.length) got.push([n, [0, 1, 2].map((k) => near.reduce((t, m) => t + tone[m * 3 + k], 0) / near.length)]); }
+    for (const [n, c] of got) { own.delete(n); for (const k of [0, 1, 2]) tone[n * 3 + k] = c[k]; } left = left.filter((n) => own.has(n));
+  }
   // a cell full of wall takes the paper of its neighbours
   const wide = (from) => { const to = from.slice(); for (let j = 0; j < R; j++) for (let i = 0; i < C; i++) for (let k = 0; k < 3; k++) { let m = 0; for (let b = -2; b <= 2; b++) for (let a = -2; a <= 2; a++) { const x = i + a, y = j + b; if (x >= 0 && y >= 0 && x < C && y < R) m = Math.max(m, from[(y * C + x) * 3 + k]); } to[(j * C + i) * 3 + k] = m; } return to; };
   const soft = (from) => { const to = from.slice(); for (let j = 0; j < R; j++) for (let i = 0; i < C; i++) for (let k = 0; k < 3; k++) { let m = 0, n = 0; for (let b = -2; b <= 2; b++) for (let a = -2; a <= 2; a++) { const x = i + a, y = j + b; if (x >= 0 && y >= 0 && x < C && y < R) { m += from[(y * C + x) * 3 + k]; n++; } } to[(j * C + i) * 3 + k] = m / n; } return to; };
