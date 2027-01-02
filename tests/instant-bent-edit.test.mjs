@@ -1,9 +1,10 @@
 // The Rooms page in a flat with slanted or round walls: every correction by hand keeps the true walls, and none of them makes or loses floor.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { bent, formatOf, onFloor, outlineOf, trueArea } from '../journey/instant/bends.js';
+import { bendWall, bent, formatOf, onFloor, outlineOf, trueArea } from '../journey/instant/bends.js';
 import { drawBent, shared } from '../journey/instant/bent-edit.js';
 import { confirmed } from '../journey/instant/confirmed.js';
+import { doubts, question, settle, showStraight } from '../journey/instant/doubts.js';
 import { addDoor, addWindow, boxRoom, cutRoom, joinRooms, linkRooms, neighbours, removeRoom, resize, setKind, setMainDoor, setWide } from '../journey/instant/edit.js';
 import { buildWalls } from '../journey/instant/layout.js';
 import { beside, boxAround, far, long, mix, within } from '../journey/instant/shapes.js';
@@ -77,3 +78,15 @@ test('a wall the customer chose to see straight goes with the request, and a fla
   const t = flats('corner')[0], f = plainFlat(t.seed), plain = JSON.stringify(confirmed(f)), b = boxAround(t.path).map(Math.round); f.straight = []; assert.equal(JSON.stringify(confirmed(f)), plain); f.straight = [{ box: b, line: t.path }];
   const sent = confirmed(f); assert.deepEqual(sent.straight, [{ room: t.room, box: b, line: t.path }]); delete sent.straight; assert.equal(JSON.stringify(sent), plain); const g = copy(t.flat); g.straight = copy(f.straight); assert.equal(confirmed(g).format, 'hnm-flat-v2'); assert.equal(confirmed(g).straight.length, 1);
 });
+test('walls at about 45 degrees and very short slants keep their place', () => {
+  const room = (w, h) => ({ rooms: [{ id: 'r1', kind: 'living', rects: [[0, 0, w, h]], area: (w * h) / 1e6 }], openings: [], windows: [] });
+  for (let a = 500; a < 2400; a += 90) for (const b of [a - 13, a - 1, a, a + 1, a + 13]) { const f = room(5000, 6000), r = bendWall(f, 'r1', [[0, b], [a, 0]]); assert.ok(r, `${a} by ${b}`); assert.ok(Math.abs(trueArea(r) - 30 + (a * b) / 2e6) < 0.02, `${a} by ${b}`); }
+  for (const d of [690, 795, 879]) for (const [e, g] of [[d + 20, d + 130], [d, d], [d + 1, d - 1]]) assert.ok(bendWall(room(6150, 5750), 'r1', [[440, 0], [440 + e, -d], [5840 - g, -d], [5840, 0]]), `bay ${d} ${e} ${g}`);
+  const thin = bendWall(room(7000, 6000), 'r1', [[0, 6000], [200, 0]]); assert.ok(Math.abs(trueArea(thin) - 41.4) < 0.02);
+});
+test('the question about a slanted or round wall: drawn as it is, or shown straight, and both can be told apart afterwards', () => {
+  const t = flats('bay', 6200)[0], out = (way) => beside(way, 150, 1).map((p) => p.map(Math.round)), r = byId(t.flat, t.room), line = onFloor(r, ...mix(...beside(t.path.slice(0, 2), 60, 1), 0.5)) ? out(t.path.slice().reverse()) : out(t.path), f = plainFlat(t.seed); f.bent = [{ box: boxAround(line), line }]; const d = doubts(f)[0]; assert.equal(d.what, 'bent');
+  const q = question(f, d); assert.deepEqual([q.yes, q.no], ['Show it as drawn', 'Show it straight']); const g = copy(f); settle(f, d); assert.equal(f.format, 'hnm-flat-v2'); assert.equal(f.bent.length, 0); assert.ok(!f.straight); showStraight(g, d); assert.equal(g.bent.length, 0); assert.equal(confirmed(g).format, 'hnm-flat-v1'); assert.equal(confirmed(g).straight.length, 1);
+  const h = plainFlat(t.seed); h.bent = [{ box: [-9e4, -9e4, -8e4, -8e4], line: [[-9e4, -8e4], [-8e4, -9e4]] }]; const o = question(h, doubts(h)[0]); assert.equal(o.yes, 'Show it straight'); assert.ok(!o.no && o.team); settle(h, doubts(h)[0]); assert.equal(h.straight.length, 1); assert.ok(!bent(h));
+});
+test('every room of a right-angled flat has a closed outline to draw', () => { for (let k = 6000; k < 6060; k++) for (const r of plainFlat(k).rooms) assert.ok(outlineOf(r), `${k} ${r.id}`); });

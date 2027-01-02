@@ -52,17 +52,18 @@ function largest(X, Y, on) {
 }
 /** Give a room this true outline: works out the right-angled floor inside it and the bends around that. false when it cannot be done. */
 export function shape(room, loops) {
-  for (const fine of [250, 125, 60]) if (fit(room, loops, fine)) { room.area = trueArea(room); return true; } return false;
+  // where a slant runs through the very corner of a piece, as one of 45 degrees can, no room is left for a bend: then such pieces are left out
+  for (const apart of [0, 3]) for (const fine of [250, 125, 60]) if (fit(room, loops, fine, apart)) { room.area = trueArea(room); return true; } return false;
 }
 const level = (a, b) => a[0] === b[0] || a[1] === b[1];
-function fit(room, loops, fine) {
+function fit(room, loops, fine, apart) {
   const lines = loops.flatMap((l) => l.map((p, i) => [p, l[(i + 1) % l.length]])), slants = lines.filter(([a, b]) => !level(a, b)), xs = lines.filter((l) => level(...l)).flatMap((l) => l.map((p) => p[0])), ys = lines.filter((l) => level(...l)).flatMap((l) => l.map((p) => p[1]));
   if (!slants.length) { xs.push(...loops.flat().map((p) => p[0])); ys.push(...loops.flat().map((p) => p[1])); }
   // one frame around every run of slants, divided finely: the corners of a curve are not worth a line of their own
   const runs = []; for (const s of slants) { const r = runs.at(-1); if (r && far(r.at(-1), s[0]) < 1) r.push(s[1]); else runs.push([...s]); }
   for (const r of runs) { const q = boxAround(r); for (const [list, a, b] of [[xs, q[0], q[2]], [ys, q[1], q[3]]]) { const n = Math.ceil((b - a) / fine); for (let i = 0; i <= n; i++) list.push(Math.round(a + ((b - a) * i) / Math.max(1, n))); } }
   const uniq = (l) => [...new Set(l)].sort((a, b) => a - b), X = uniq(xs), Y = uniq(ys), nx = X.length - 1, on = new Uint8Array(nx * (Y.length - 1));
-  for (let j = 0; j + 1 < Y.length; j++) for (let i = 0; i < nx; i++) { const q = [X[i], Y[j], X[i + 1], Y[j + 1]]; on[j * nx + i] = within(loops, (q[0] + q[2]) / 2, (q[1] + q[3]) / 2) && !slants.some((s) => through(s, q)) ? 1 : 0; }
+  for (let j = 0; j + 1 < Y.length; j++) for (let i = 0; i < nx; i++) { const q = [X[i], Y[j], X[i + 1], Y[j + 1]]; on[j * nx + i] = within(loops, (q[0] + q[2]) / 2, (q[1] + q[3]) / 2) && !slants.some((s) => through(s, q) || (apart && corners(q).some((c) => nearest(...s, c).far < apart && s.every((e) => far(e, c) > 20)))) ? 1 : 0; }
   const rects = largest(X, Y, on); if (!rects.length || mainPart(rects).length !== rects.length) return false;
   const edges = edgesOf(rects), rim = chain(edges.map(asLine)), bends = []; if (!rim) return false;
   const along = (a, b) => level(a, b) && edges.some((e) => { const k = e.dir === 'x' ? 0 : 1, m = (a[k] + b[k]) / 2; return a[1 - k] === e.at && b[1 - k] === e.at && m > e.from && m < e.to; });

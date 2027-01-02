@@ -1,14 +1,16 @@
 // Home & Me instant design: what the reader is not sure of, and what the customer says about it. Nothing uncertain goes on without an
 // answer. What was missed without a trace cannot be listed here: for that the page shows the counts and asks the customer to compare.
 // Pure functions on a flat in the "hnm-flat-v1" form.
+import { drawBent } from './bent-edit.js';
+import { onFloor, wallEdges } from './bends.js';
 import { edgesOf, KINDS } from './read-plan.js';
 
 /** Bedrooms in an HDB flat, by the size the customer picked. A three-generation flat is sold with the larger sizes. */
 const USUAL = { '2-room': [1, 1], '3-room': [2, 2], '4-room': [3, 3], '5-room': [3, 4], Executive: [3, 4] };
-const inside = (r, x, y) => r.rects.some((q) => x > q[0] && x < q[2] && y > q[1] && y < q[3]);
+const inside = (r, x, y) => onFloor(r, x, y);
 const BEDS = ['main', 'bedroom'], LIT = ['living', 'main', 'bedroom'], AIRED = ['bath', 'kitchen', 'yard'];
 /** Has this room a wall with no other room behind it? */
-const facesOut = (flat, r) => edgesOf(r.rects).some((e) => { const m = (e.from + e.to) / 2; return e.to - e.from > 600 && ![150, 350].some((k) => flat.rooms.some((o) => o !== r && o.rects.some((q) => { const [x, y] = e.dir === 'x' ? [m, e.at + e.out * k] : [e.at + e.out * k, m]; return x > q[0] && x < q[2] && y > q[1] && y < q[3]; }))); });
+const facesOut = (flat, r) => wallEdges(r).some((e) => { const m = (e.from + e.to) / 2; return e.to - e.from > 600 && ![150, 350].some((k) => flat.rooms.some((o) => o !== r && inside(o, ...(e.dir === 'x' ? [m, e.at + e.out * k] : [e.at + e.out * k, m])))); });
 
 /** Bedrooms found, and the usual number when the two differ: { found, usual }, or null. flat.size is what the customer picked; without it nothing is asked. */
 function bedrooms(flat) {
@@ -39,9 +41,13 @@ export function doubts(flat) {
   return list;
 }
 
-/** The customer says it is as shown. A slanted or round wall that is shown straight stays on the list flat.straight. */
+/** Can this slanted or round wall be drawn as it is on the plan? */
+const drawable = (flat, d) => !!drawBent(structuredClone(flat), flat.bent[d.at]);
+/** A slanted or round wall that is shown straight stays on the list flat.straight, for the person who checks the request. */
+export function showStraight(flat, d) { (flat.straight ??= []).push(...flat.bent.splice(d.at, 1)); }
+/** The customer says it is as shown, or for a slanted or round wall: draw it as it is. */
 export function settle(flat, d) {
-  if (d.what === 'beds') flat.beds = bedrooms(flat)?.found; else if (d.what === 'bent') (flat.straight ??= []).push(...flat.bent.splice(d.at, 1)); else if (['lost', 'unread'].includes(d.what)) flat[d.what].splice(d.at, 1);
+  if (d.what === 'beds') flat.beds = bedrooms(flat)?.found; else if (d.what === 'bent') { if (drawBent(flat, flat.bent[d.at])) flat.bent.splice(d.at, 1); else showStraight(flat, d); } else if (['lost', 'unread'].includes(d.what)) flat[d.what].splice(d.at, 1);
   else if (d.what === 'door') delete flat.openings[d.at].unsure; else if (d.what === 'window') delete flat.windows[d.at].unsure; else { const r = flat.rooms.find((q) => q.id === d.room); if (d.what === 'dark') r.dark = true; else { r.sure = true; delete r.unsure; } }
 }
 
@@ -54,6 +60,7 @@ export function question(flat, d) {
   if (d.what === 'beds') { const { found, usual } = bedrooms(flat), n = (c) => `${c || 'no'} bedroom${c === 1 ? '' : 's'}`; return { text: `A ${flat.size} flat usually has ${n(usual)}. We found ${n(found)}. Is that right?`, yes: `Yes, ${n(found)}`, no: 'No, correct it', team: true }; }
   if (d.what === 'lost') return { text: `Your plan names a ${KINDS[flat.lost[d.at].kind].toLowerCase()} at the circle, but we found no room there. Is it part of your flat?`, yes: 'No, it is not', no: 'Yes, add it', team: true };
   if (d.what === 'unread') return { text: 'We could not read the part of your plan in the dashed box. Is it floor inside your flat?', yes: 'No, it is not', no: 'Yes, add it as a room', team: true };
+  if (d.what === 'bent' && drawable(flat, d)) return { text: 'A wall in the dashed box is slanted or round. We can draw it as it is on your plan. Please compare it afterwards.', yes: 'Show it as drawn', no: 'Show it straight', team: true };
   if (d.what === 'bent') return { text: 'A wall in the dashed box is slanted or round. Our 3D can only show it straight, so the room will look different there. Our designer can draw it as it is.', yes: 'Show it straight', team: true };
   if (d.what === 'dark') return { text: `We found no window in ${name(d.room)}. Does it have one?`, yes: 'It has no window', no: 'Mark its window' };
   if (d.what === 'window') return { text: `Is there a window in ${name(d.room)}, at the dashed line?`, yes: 'Yes, there is', no: 'No, take it away', move: true };

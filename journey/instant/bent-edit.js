@@ -102,7 +102,9 @@ export function boxBent(room, box) {
  * Give a room the slanted or round wall the reader saw on the plan. seen: { line }, along the outer face of the wall with the flat on its right hand.
  * Returns the room, or null (and changes nothing) when the wall cannot be placed.
  */
-export function drawBent(flat, { line }) {
+export function drawBent(flat, seen) {
+  // the line often begins and ends with a short piece of the straight wall beside it
+  const line = seen.line.slice(); while (line.length > 2 && far(line[0], line[1]) < 220) line.shift(); while (line.length > 2 && far(line.at(-1), line.at(-2)) < 220) line.pop();
   const near = (r, p) => Math.min(...outlineOf(r).flatMap((l) => l.map((a, i) => nearest(a, l[(i + 1) % l.length], p).far)), onFloor(r, ...p) ? 0 : 1e9), middle = mix(line[0], line.at(-1), 0.5);
   const rooms = flat.rooms.map((r) => ({ r, far: Math.min(...[line[0], line.at(-1), middle].map((p) => near(r, p))), ends: near(r, line[0]) + near(r, line.at(-1)) })).filter((q) => q.far < 1200).sort((a, b) => a.ends - b.ends);
   for (const { r } of rooms) {
