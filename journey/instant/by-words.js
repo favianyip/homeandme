@@ -335,9 +335,10 @@ export function readSheetWindows(flat, ink, grey, M, mm, leaves = []) {
       // the edge of a counter or a sink: the same room runs on to the wall beside it
       const i = e.dir === 'x' ? 1 : 0, nook = !lit && room.rects.some((r) => { const past = e.out > 0 ? r[i + 2] - e.at : e.at - r[i]; return past > 150 && past < 900; }); if (nook) continue;
       const free = [], put = (from, to) => found.push({ room: room.id, dir: e.dir, at: e.at, out: e.out, from: Math.round(from), to: Math.round(to) });
-      // the open leaf of a door that lies along a wall is one line more, not a pane
-      const leaf = (t) => ways.some((o) => o.dir !== e.dir && Math.abs(o.at - t) < 1e4 && besideDoor({ dir: e.dir, at: e.at, from: t, to: t }, o));
-      let from = null, last = null; const end = () => { if (from !== null && last - from >= 550) put(from, last); from = null; };
+      // the open leaf of a door that lies along a wall is one line more, not a pane, unless it is seen further into the room
+      const apart = (t) => { for (let o = 150; o <= 360; o += mm / 2) if (grey(...(e.dir === 'x' ? [t / mm + M, (e.at - e.out * o) / mm + M] : [(e.at - e.out * o) / mm + M, t / mm + M])) < 165) return true; return false; };
+      const leaf = (t) => ways.some((o) => o.dir !== e.dir && Math.abs(o.at - t) < 1e4 && besideDoor({ dir: e.dir, at: e.at, from: t, to: t }, o)) && !apart(t);
+      let from = null, last = null; const end = () => { if (from !== null && last - from >= (room.kind === 'bath' ? 450 : 550)) put(from, last); from = null; };
       for (let t = e.from + step; t < e.to; t += step) {
         let lines = 0, solid = 0, n = 0, top = 0, dip = 255; for (let o = -140; o <= 330; o += mm / 2) {
           const at = e.dir === 'x' ? [t / mm + M, (e.at + e.out * o) / mm + M] : [(e.at + e.out * o) / mm + M, t / mm + M], v = grey(...at); n++; if (ink(...at)) solid++;

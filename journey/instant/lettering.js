@@ -18,7 +18,10 @@ export function spelled({ text, confidence }) {
 /** Grey picture, W x H, with only the letters left on white paper. A small solid block is not a letter but the end of a wall. */
 export function lettersOnly(gray, W, H) {
   const long = Math.max(W, H), ink = new Uint8Array(W * H), out = new Uint8Array(W * H).fill(255); for (let i = 0; i < ink.length; i++) ink[i] = gray[i] < 165 ? 1 : 0;
-  const { lab, list } = pieces(ink, W, H), keep = list.map((c) => { if (!c) return false; const w = c.x1 - c.x0 + 1, h = c.y1 - c.y0 + 1; const word = h > long * 0.007 && h < long * 0.022 && w < long * 0.16 && c.n > w * h * 0.16;   // letters that ran together
+  // a short straight stroke between two lines that run along it is the broken line of a window
+  const run = (x, y, dx, dy, n) => { for (let k = 0; k < n; k++) if (!ink[(y + k * dy) * W + x + k * dx]) return false; return true; }, deep = Math.round(long * 0.011);
+  const pane = (c, w, h) => { const flat = w > h, [n, thin] = flat ? [w, h] : [h, w]; if (thin > long * 0.003 || n < thin * 3 || n < long * 0.006) return false; const beside = (side) => { for (let k = 2; k <= deep; k++) { const x = flat ? c.x0 : side < 0 ? c.x0 - k : c.x1 + k, y = flat ? (side < 0 ? c.y0 - k : c.y1 + k) : c.y0; if (x >= 0 && y >= 0 && x < W && y < H && run(x, y, flat ? 1 : 0, flat ? 0 : 1, n)) return true; } return false; }; return beside(-1) && beside(1); };
+  const { lab, list } = pieces(ink, W, H), keep = list.map((c) => { if (!c) return false; const w = c.x1 - c.x0 + 1, h = c.y1 - c.y0 + 1; if (pane(c, w, h)) return false; const word = h > long * 0.007 && h < long * 0.022 && w < long * 0.16 && c.n > w * h * 0.16;   // letters that ran together
     return Math.max(w, h) >= Math.max(5, long * 0.0038) && (word || Math.max(w, h) <= long * 0.03) && !(Math.min(w, h) > long * 0.0035 && c.n > w * h * 0.75); });
   for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) { const i = y * W + x; if (!keep[lab[i]]) continue; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const n = i + b * W + a; if (!lab[n] || keep[lab[n]]) out[n] = gray[n]; } }
   return out;
