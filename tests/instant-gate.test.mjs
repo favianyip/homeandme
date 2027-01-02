@@ -50,8 +50,12 @@ test('a door leaf drawn four pixels thick is seen with that mask', () => {
   const flat = home(); assert.equal(read(flat, { gate: 'one', leaf: 4 }), true);
 });
 
-test('a caller that hands over something else is told so, and does not get a plan without a main door', () => {
-  const { drawn, ink } = sheet({ gate: 'one' }); assert.throws(() => readGate(home(), drawn, ink, W, H, M, mm, []), TypeError); assert.throws(() => readGate(home(), undefined, W, H, M, mm, []), TypeError);
+test('the older way of calling, with two looks at the sheet, gives the same door for every gate', () => {
+  for (const gate of ['one', 'two', '', 'same side']) { const made = sheet({ gate }), now = home(), before = home(), marks = [{ kind: 'living', x: 150, y: 100 }]; assert.equal(readGate(before, made.drawn, made.ink, W, H, M, mm, marks), readGate(now, made, W, H, M, mm, marks)); assert.deepEqual(before, now); }
+});
+
+test('a caller that hands over no sheet is told so, and does not get a plan without a main door', () => {
+  for (const wrong of [undefined, {}, { line: new Uint8Array(9), any: new Uint8Array(9) }]) assert.throws(() => readGate(home(), wrong, W, H, M, mm, []), TypeError);
 });
 
 test('the whole reader, given only the picture and the printed names as the upload page gives them, finds the main door with its gate', () => {

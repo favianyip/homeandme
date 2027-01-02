@@ -38,7 +38,19 @@ function wallGaps(line, W, H, mm) {
 export function roomsByLines(g, swings, W, H, M, mm, sqm, marks) {
   const ink = new Uint8Array(W * H); for (let i = 0; i < ink.length; i++) ink[i] = g[i] < 190 ? 1 : 0;
   const line = straightLines(ink, W, H, mm), shut = line.slice(), door = new Uint8Array(W * H), px = (v) => Math.round(v / mm);
-  for (const s of swings) if (s.r * mm > 560 && s.r * mm < 1080) {
+  // one swing fits two walls that meet at its hinge: the doorway is where fewer lines are drawn, for a wall has two and the leaf is a third. Solid wall is no doorway
+  const crossed = (s) => {
+    let n = 0; const on = (t, a) => (a > 0 && a < (s.horiz ? H : W) ? ink[s.horiz ? a * W + t : t * W + a] : 0), wide = Math.max(1, px(35));
+    for (let k = 0.2; k < 0.85; k += 0.1) for (let o = -px(220), was = 0, run = 0; o <= px(220); o++) { const t = s.t + Math.round(s.turn * s.r * k), a = s.a + o, now = on(t, a); if (now && !was) n++; run = now && on(t - wide, a) && on(t + wide, a) ? run + 1 : 0; if (run === Math.max(5, px(130))) n += 9; was = now; }   // the arrow of a step is no wall
+    return n;
+  };
+  // a shut door lands on a wall; a basin or a pan drawn like a quarter circle does not
+  const lands = (s) => [[s.t, -s.turn], [s.t + s.turn * s.r, s.turn]].every(([t0, way]) => {
+    const on = (t, a) => line[s.horiz ? a * W + t : t * W + a], n = px(110), far = px(200), full = (from, to, at) => { let hit = 0; for (let k = from; k <= to; k++) if (at(k)) hit++; return hit > (to - from + 1) * 0.7; };
+    for (let i = -n; i <= n; i++) if (full(-far, far, (k) => on(t0 + i, s.a + k)) || full(0, far, (k) => on(t0 + way * (k + 1), s.a + i))) return true; return false;
+  });
+  const wrong = new Set(swings.filter((s) => swings.some((o) => twins(s, o) && crossed(o) < crossed(s)))), doors = swings.filter((s) => s.r * mm > 560 && s.r * mm < 1080 && !wrong.has(s) && (s.sure > 0.9 || lands(s)));
+  for (const s of doors) {
     const lo = Math.min(s.t, s.t + s.turn * s.r) - px(110), hi = Math.max(s.t, s.t + s.turn * s.r) + px(110);
     // the leaf is often drawn just off the wall: at both ends the line goes a little way across it
     const reach = px(60); for (let b = lo; b <= hi; b++) for (let o = b === lo || b === hi ? -reach : 0; o <= (b === lo || b === hi ? reach : 1); o++) { const p = s.horiz ? (s.a + o) * W + b : b * W + s.a + o; if (!shut[p]) { shut[p] = 1; door[p] = 2; } }
@@ -59,21 +71,26 @@ export function roomsByLines(g, swings, W, H, M, mm, sqm, marks) {
   }
   const size = list.map((c) => (c ? c.n * mm * mm / 1e6 : 0)), dead = (l) => outer(l) || air.has(l);
   const join = (u, v) => { root[u] = v; size[v] += size[u]; name[v].push(...name[u]); for (const [t, e] of sides[u]) { if (t === v) continue; const now = sides[v].get(t) || [0, 0, 0]; e.forEach((n, i) => { now[i] += n; }); sides[v].set(t, now); sides[t].set(v, now); sides[t].delete(u); } sides[v].delete(u); };
-  // the paper inside a wall, a window or a frame is a narrow strip; it is floor only where most of its rim lies in one room
+  // the paper inside a wall, a window or a frame is a narrow strip; it is floor only where most of its rim lies in one room, and no
+  // floor joins it
   const far = distanceTo(shut, W, H), deep = new Float32Array(list.length); for (let i = 0; i < lab.length; i++) if (far[i] > deep[lab[i]]) deep[lab[i]] = far[i];
   const halls = new Set(), strip = (l) => deep[l] * mm < 165, parts = () => list.filter((c) => c && top(c.id) === c.id && !dead(c.id) && !name[c.id].length && !halls.has(c.id)).sort((a, b) => size[a.id] - size[b.id]);
   for (let go = true, later = []; go; later = []) {
     go = false;
     for (const { id: u } of parts()) {
-      const all = (e) => e[0] + e[1] + e[2], near = [...sides[u]].filter(([v]) => !dead(v)), edge = [...sides[u]].reduce((n, [v, e]) => n + (dead(v) ? all(e) * mm : 0), 0), most = (list, n) => list.sort(([, a], [, b]) => n(b) - n(a))[0], rim = [...sides[u].values()].reduce((n, e) => n + all(e), 0);
+      const all = (e) => e[0] + e[1] + e[2], near = [...sides[u]].filter(([v]) => !dead(v) && (strip(u) || name[v].length || !strip(v))), edge = [...sides[u]].reduce((n, [v, e]) => n + (dead(v) ? all(e) * mm : 0), 0), most = (list, n) => list.sort(([, a], [, b]) => n(b) - n(a))[0], rim = [...sides[u].values()].reduce((n, e) => n + all(e), 0);
       // floor as big as a passage runs on through an open gap into the living room or into more of the passage, and through a door into a room
       const on = size[u] > 0.8 && most(near.filter(([v, e]) => e[1] * mm > 450 && (!name[v].length || name[v].some((m) => m.kind === 'living'))), (e) => e[1]), ways = near.filter(([, e]) => (e[1] + e[2]) * mm > 450);
       // one half of a bathroom or a yard, behind the line of its shower or its step
       const half = most(near.filter(([v, e]) => all(e) * mm > 1100 && name[v].some((m) => !['living', 'kitchen', 'balcony'].includes(m.kind))), all);
       if (!on && !half && size[u] > 1 && ways.length > 2) { later.push(u); continue; }
-      const [v, e] = half || on || most(near, all) || []; if (!v || all(e) * mm < (size[u] < 0.3 ? 40 : 400) || (strip(u) && (edge > 400 || (all(e) < rim * 0.55 && e[1] + e[2] < rim * 0.25)))) continue;
+      // paper between the flat and a measuring line beside it
+      if (edge > rim * mm * 0.3 && !ways.length) continue;
+      const [v, e] = half || on || most(near.filter(([, e]) => (e[0] + e[1]) * mm > 400), (e) => e[0] + e[1]) || most(near, all) || []; if (!v || all(e) * mm < (size[u] < 0.3 ? 40 : 400) || (strip(u) && (edge > 400 || (all(e) < rim * 0.55 && e[1] + e[2] < rim * 0.25)))) continue;
       join(u, v); go = true; break;
     }
+    // a name with hardly any floor: a pan, a screen or a word cut its room in pieces
+    if (!go) for (const c of list) { const l = c && c.id; if (!l || top(l) !== l || dead(l) || !name[l].length || size[l] > 1.4) continue; const more = [...sides[l]].map(([v, e]) => [v, e[0] + e[1] + e[2]]).filter(([v, n]) => !dead(v) && !name[v].length && !later.includes(v) && deep[v] * mm > 120 && n * mm > 300).sort((a, b) => b[1] - a[1])[0]; if (more) { join(more[0], l); go = true; break; } }
     if (!go) for (const u of later) halls.add(u);
   }
   const rooms = new Int32Array(W * H), count = new Map(), beyond = new Uint8Array(W * H);
@@ -83,11 +100,9 @@ export function roomsByLines(g, swings, W, H, M, mm, sqm, marks) {
   for (const [A, B, da, db] of [[H, W, W, 1], [W, H, 1, W]]) for (let a = 0; a < A; a++) for (let b = 1, last = 0, at = 0; b < B; b++) { const l = rooms[a * da + b * db]; if (!l) continue; if (l === last && b - at > 1 && b - at <= thick) for (let t = at + 1; t < b; t++) { const p = a * da + t * db; if (!rooms[p]) { rooms[p] = l; count.set(l, count.get(l) + 1); } } last = l; at = b; }
   const gaps = [], kind = (l) => (halls.has(l) ? 'hall' : name[l][0].kind), at = (horiz, t, a) => rooms[horiz ? a * W + t : t * W + a];
   // a door leads from the floor on one side of its shut leaf to the floor on the other side
-  const beside = (s, side) => { const mid = s.t + Math.round(s.turn * s.r / 2); for (let o = 2; o < px(420); o++) { const a = s.a + side * o, l = a > 0 && a < (s.horiz ? H : W) && at(s.horiz, mid, a); if (l) return l; } return 0; };
-  // one swing fits two walls that meet at its hinge: the doorway is where fewer lines are drawn, for a wall has two and the leaf is a third. Solid wall is no doorway
-  const crossed = (s) => { let n = 0; for (let k = 0.2; k < 0.85; k += 0.1) for (let o = -px(220), was = 0, run = 0; o <= px(220); o++) { const t = s.t + Math.round(s.turn * s.r * k), a = s.a + o, now = a > 0 && a < (s.horiz ? H : W) ? ink[s.horiz ? a * W + t : t * W + a] : 0; if (now && !was) n++; run = now ? run + 1 : 0; if (run === Math.max(5, px(130))) n += 9; was = now; } return n; };
-  for (const s of swings) if (s.r * mm > 560 && s.r * mm < 1080) {
-    const a = beside(s, -1), b = beside(s, 1), mid = s.t + (s.turn * s.r) / 2; if (!a || !b || a === b || crossed(s) > 27 || swings.some((o) => twins(s, o) && crossed(o) < crossed(s)) || gaps.some((q) => q.horiz === s.horiz && Math.abs(q.at - s.a) < px(450) && Math.abs((q.lo + q.hi) / 2 - mid) < s.r)) continue;
+  const beside = (s, side) => { for (const k of [0.5, 0.35, 0.65]) for (let o = 2; o < px(420); o++) { const a = s.a + side * o, l = a > 0 && a < (s.horiz ? H : W) && at(s.horiz, s.t + Math.round(s.turn * s.r * k), a); if (l) return l; } return 0; };
+  for (const s of doors) {
+    const a = beside(s, -1), b = beside(s, 1), mid = s.t + (s.turn * s.r) / 2; if (!a || !b || a === b || crossed(s) > 27 || gaps.some((q) => q.horiz === s.horiz && Math.abs(q.at - s.a) < px(450) && Math.abs((q.lo + q.hi) / 2 - mid) < s.r)) continue;
     gaps.push({ a, b, horiz: s.horiz, at: s.a, lo: Math.min(s.t, s.t + s.turn * s.r), hi: Math.max(s.t, s.t + s.turn * s.r), len: s.r, leaf: true });
   }
   for (const s of ends) { const q = { horiz: s.horiz, a: Math.round((s.from + s.last) / 2), t: s.lo, turn: 1, r: s.hi - s.lo }, a = beside(q, -1), b = beside(q, 1); if (a && b && a !== b && !gaps.some((g) => g.horiz === s.horiz && Math.abs(g.at - q.a) < px(300) && g.lo < s.hi && g.hi > s.lo)) gaps.push({ a, b, horiz: s.horiz, at: q.a, lo: s.lo, hi: s.hi, len: q.r, leaf: true }); }

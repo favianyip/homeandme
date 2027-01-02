@@ -85,7 +85,7 @@ export function readSheetDoors(flat, drawn, ink, M, mm, marks, gate, only) {
 /** Every door drawn open on a sheet (sheetInk of read-plan.js): a leaf and its quarter circle. { horiz, side, turn, t, a, r, sure, swing }: shut, the leaf runs
  *  along the line a from its hinge t to t + turn * r. Any ink counts under words printed over a swing. */
 export function findSwings(sheet, W, H, mm, [least, most] = [720, 1080]) {
-  const { line, slim = line, any } = sheet; if (!line || !any || line.length !== W * H) throw new TypeError('findSwings needs the sheet made by sheetInk');   // a wrong sheet must not pass for a plan without doors
+  const { line, slim = line, any } = sheet || {}; if (!line || !any || line.length !== W * H) throw new TypeError('findSwings needs the sheet made by sheetInk');   // a wrong sheet must not pass for a plan without doors
   const px = (v) => Math.round(v / mm), small = px(least), large = px(most), dots = [], seen = [];
   for (let d = 9; d < 84; d += 5) dots.push([Math.cos((d * Math.PI) / 180), Math.sin((d * Math.PI) / 180)]);
   for (const horiz of [true, false]) {
@@ -146,8 +146,11 @@ function gatedDoors(sheet, W, H, mm) {
 export const besideDoor = (o, main) => o.dir !== main.dir && o.at > main.from - 200 && o.at < main.to + 200 && Math.abs((o.from + o.to) / 2 - main.at) < main.to - main.from;
 
 /** The main door by its gate. It opens into the living room, a hall or a balcony, and on its other side is no room with a name. Floor
- *  that ran out through the doorway is taken off the home. Gives true when it was found. */
-export function readGate(flat, sheet, W, H, M, mm, marks) {
+ *  that ran out through the doorway is taken off the home. Gives true when it was found. The sheet may also be handed over as the two
+ *  looks (drawn, ink) it was before: for some minutes after a change goes live a browser can hold an older read-plan.js. */
+export function readGate(flat, sheet, ...rest) {
+  if (typeof sheet === 'function') { const [ink, W, H] = rest, mask = (look) => Uint8Array.from({ length: W * H }, (_, p) => (look(p % W, Math.floor(p / W)) ? 1 : 0)); return readGate(flat, { line: mask(sheet), any: mask(ink) }, ...rest.slice(1)); }
+  const [W, H, M, mm, marks] = rest;
   const named = (rects) => marks.filter((m) => rects.some((c) => m.x * mm > c[0] && m.x * mm < c[2] && m.y * mm > c[1] && m.y * mm < c[3])).map((m) => m.kind), size = (rects) => rects.reduce((n, c) => n + (c[2] - c[0]) * (c[3] - c[1]), 0) / 1e6;
   let best = null;
   for (const d of gatedDoors(sheet, W, H, mm).filter((q) => q.sure > 1.9)) {
