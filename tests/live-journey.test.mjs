@@ -178,6 +178,7 @@ test('what is sent: the checks on the floor plan step and the enquiry itself', a
   const drawn = await lead5({ format: 'hnm-flat-v2', rooms: [{ ...rooms.rooms[0], bends: [{ wall: [[0, 900], [900, 0]], back: [[0, 0]] }] }] }); assert.equal(drawn.rooms, undefined); assert.match(drawn.notes, /confirmed a slanted or round wall in: living room\..*read them from the plan/);
   const straight = await lead5({ straight: [{ room: 'r1', box: [0, 0, 9, 9], line: [[0, 9], [9, 0]] }] }); assert.equal(straight.rooms, undefined); assert.match(straight.notes, /chose to see straight in: living room/);
   const said = await lead5({ joined: true, whole: true }); assert.deepEqual(said.rooms, rooms); assert.match(said.notes, /pieces of the drawing are one flat\..*these rooms are the whole flat/);
+  for (const no of [{}, { joined: false, whole: false }, { joined: false, whole: true }]) { const quiet = await lead5(no); assert.deepEqual(quiet.rooms, rooms); assert.doesNotMatch(quiet.notes, /are one flat/); assert.equal(/are the whole flat/.test(quiet.notes), no.whole === true, 'only what the customer said is told'); }
   // the service being down never throws: the page gets ok:false and offers WhatsApp
   sandbox.fetch = async () => { throw new Error('down'); };
   const down = await S.send({ name: 'A', wa: '91234567', styleName: 'Muji', themeNo: 1, themeName: 'Open living' }, null);
