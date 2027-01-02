@@ -104,3 +104,11 @@ test('one room taken for the whole flat is asked about first', () => {
   const f = { ...flat(), size: '2-room', walls: 120 }; assert.ok(!looksPart(f)); assert.ok(looksPart({ ...f, walls: 800 }), 'walls as thick as a room'); assert.ok(looksPart({ ...f, size: '4-room' }), 'four rooms are no 4-room flat');
   f.rooms[1].area = 40; assert.ok(looksPart(f), 'a kitchen of 40 square metres'); assert.equal(doubts(f)[0].what, 'part'); assert.ok(question(f, doubts(f)[0]).no); settle(f, doubts(f)[0]); assert.ok(!doubts(f).some((d) => d.what === 'part'));
 });
+
+test('a main door against a closed shaft is asked about, one to the outside or in a recess is not', () => {
+  const room = (id, kind, ...rects) => ({ id, kind, rects, area: 10 }), home = (...more) => ({ sqm: 60, openings: [], windows: [], rooms: [room('r1', 'living', [0, 0, 4000, 4000]), ...more] }), put = (f) => { assert.ok(setMainDoor(f, 4000, 2000)); return f.openings[0].unsure; };
+  assert.equal(put(home()), undefined);
+  assert.equal(put(home(room('r2', 'bedroom', [5600, 0, 8000, 4000], [4000, -2000, 8000, -100], [4000, 4100, 8000, 6000]))), 'shut');
+  assert.equal(put(home(room('r2', 'bedroom', [5600, 0, 8000, 4000], [4000, 4100, 8000, 6000]))), undefined);
+  assert.equal(put(home(room('r2', 'bedroom', [4400, 0, 8000, 4000]))), 'shut');
+});

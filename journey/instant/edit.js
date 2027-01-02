@@ -93,9 +93,21 @@ export function missing(flat) {
   const has = (...kinds) => flat.rooms.some((r) => kinds.includes(r.kind)); if (!has('living')) return 'living'; if (!has('kitchen')) return 'kitchen'; if (!has('bath')) return 'bath'; if (!has('main', 'bedroom')) return 'bedroom'; return flat.openings.some(OUT) ? '' : 'door';
 }
 
+/** Whether nobody can walk from the main door to the outside: a shaft or a closed space lies behind it. Looked at every 100 mm, with room for a person. */
+function shutIn(flat, door) {
+  const step = 100, body = 300, ends = door.path || (door.dir === 'x' ? [[door.from, door.at], [door.to, door.at]] : [[door.at, door.from], [door.at, door.to]]), a = ends[0], b = ends.at(-1), m = middle(door), l = Math.hypot(b[0] - a[0], b[1] - a[1]), n = [(a[1] - b[1]) / l, (b[0] - a[0]) / l];
+  const home = flat.rooms.find((r) => r.id === door.b), side = onFloor(home, m[0] + n[0] * 250, m[1] + n[1] * 250) ? -1 : 1, all = flat.rooms.flatMap((r) => r.rects), far = [0, 1, 2, 3].map((k) => (k < 2 ? Math.min(...all.map((q) => q[k])) - 1000 : Math.max(...all.map((q) => q[k])) + 1000));
+  const taken = (x, y) => [[0, 0], [body, 0], [-body, 0], [0, body], [0, -body]].some(([u, v]) => flat.rooms.some((r) => onFloor(r, x + u, y + v))), queue = [], seen = new Set();
+  for (let out = 400; out <= 700 && !queue.length; out += step) { const p = m.map((v, k) => Math.round(v + side * n[k] * out)); if (!taken(...p)) { queue.push(p); seen.add(p.join()); } }
+  while (queue.length) {
+    const [x, y] = queue.pop(); if (x < far[0] || y < far[1] || x > far[2] || y > far[3]) return false;
+    for (const p of [[x + step, y], [x - step, y], [x, y + step], [x, y - step]]) if (!seen.has(p.join()) && !taken(...p)) { seen.add(p.join()); queue.push(p); }
+  } return true;
+}
+
 /** The main door, put in the outer wall nearest to this spot. false when there is no outer wall near it. */
 export function setMainDoor(flat, x, y, width = 950) {
-  const wall = outerWall(flat, x, y, width, 800); if (!wall) return false; const door = wall.path ? lay({ a: 'out', b: wall.room.id }, beside(wall.path, 60, handOf(wall.room, wall.path)).map((p) => p.map(Math.round)), wall.room) : { a: 'out', b: wall.room.id, dir: wall.dir, at: wall.at, from: wall.from, to: wall.to }; flat.openings = flat.openings.filter((o) => !OUT(o)); flat.openings.push(door);
+  const wall = outerWall(flat, x, y, width, 800); if (!wall) return false; const door = wall.path ? lay({ a: 'out', b: wall.room.id }, beside(wall.path, 60, handOf(wall.room, wall.path)).map((p) => p.map(Math.round)), wall.room) : { a: 'out', b: wall.room.id, dir: wall.dir, at: wall.at, from: wall.from, to: wall.to }; flat.openings = flat.openings.filter((o) => !OUT(o)); if (shutIn(flat, door)) door.unsure = 'shut'; flat.openings.push(door);
   flat.windows = flat.windows.filter((w) => w.room !== door.b || !meets(w, door, 300, 50)); return true;
 }
 
