@@ -101,8 +101,9 @@ test('a slanted wall drawn as glass gets a window over its full length, also whe
   for (const as of ['glass', 'wall', '']) {
     const f = { format: 'hnm-flat-v1', rooms: [copy(r)], openings: [], windows: [{ ...part }] }; assert.ok(drawBent(f, { line: [[-106, 1394], [1394, -106]], thick: 150, as }));
     const on = f.windows.filter((w) => w.path), long = (w) => Math.hypot(w.path.at(-1)[0] - w.path[0][0], w.path.at(-1)[1] - w.path[0][1]);
-    assert.equal(on.length, as === 'wall' ? 0 : 1); if (as === 'glass') assert.ok(long(on[0]) > 1500 && !on[0].unsure, `${long(on[0])} mm`); if (as === '') assert.ok(on[0].unsure);
-  }  // the window goes on along the straight wall beside it: that piece stays
+    assert.equal(on.length, as === 'wall' ? 0 : 1); if (as === 'glass') assert.ok(long(on[0]) > 1500 && !on[0].unsure, `${long(on[0])} mm`); if (as === '') assert.ok(long(on[0]) > 1500 && on[0].unsure);
+  }
+  // the window goes on along the straight wall beside it: that piece stays
   const f = { format: 'hnm-flat-v1', rooms: [copy(r)], openings: [], windows: [{ ...part, dir: 'x', from: 700, to: 2600 }] }; assert.ok(drawBent(f, { line: [[-106, 1394], [1394, -106], [1900, -106]], thick: 150, as: 'glass' }));
   assert.ok(f.windows.length > 1, JSON.stringify(f.windows)); assert.ok(Math.max(...f.windows.map((w) => (w.path ? w.path.at(-1)[0] : w.to))) > 1800);
 });
