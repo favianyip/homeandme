@@ -228,6 +228,8 @@ const WAYS = [
 ];
 
 /** The ways that suit a sheet with printed names: its walls are solid or double lines. */
+/** How much one name in its own room counts when two readings of a coloured plan are compared. */
+const NAME_WORTH = 2;
 const NAMED = ['solid', 'lines', 'pale-lines'];
 
 function wallMask(g, W, H, way, mm) {
@@ -643,7 +645,9 @@ export function readPlan(rgba, W, H, { sqm = 90, words = [], trace = null } = {}
   const seen = new Map(), wallsAt = (way, mm) => { const key = way.name + mm; if (!seen.has(key)) seen.set(key, wallMask(g2, W2, H2, way, mm).wall); return seen.get(key); };
   const gaps = new Map(), waysAt = (way, mm) => { const key = way.name + mm; if (!gaps.has(key)) gaps.set(key, findWays(wallsAt(way, mm), g2, W2, H2, mm)); return gaps.get(key); };
   // of several readings the one that makes the most sense as a home is kept
-  const name = (l) => { const got = l.filter((t) => t.rooms.length > 1).map((t) => (marks.length ? joinUnnamed(t, marks, M) : t)).map((t) => finish(t, g2, M, words, marks, rgba, W, H)).filter(Boolean); for (const f of got) { f.agrees = marks.length ? agreement(f, marks, f.mmPerPx) : 0; f.worth = f.likeness + f.score * 0.3 + f.agrees * 4; if (trace) trace(f); if (!home || f.worth > home.worth) home = f; } };
+  const name = (l) => { const got = l.filter((t) => t.rooms.length > 1).map((t) => (marks.length ? joinUnnamed(t, marks, M) : t)).map((t) => finish(t, g2, M, words, marks, rgba, W, H)).filter(Boolean); for (const f of got) { f.agrees = marks.length ? agreement(f, marks, f.mmPerPx) : 0; f.worth = f.likeness + f.score * 0.3 + f.agrees * 4 + (marks.length ? 0 : fitsNames(f) * NAME_WORTH); if (trace) trace(f); if (!home || f.worth > home.worth) home = f; } };
+  // on a coloured plan the names that could be read speak for the reading with a room of its own for each, and no room that is not named
+  const fitsNames = (f) => { const said = printedRooms(words, f.mmPerPx); if (said.filter((m) => m.kind !== 'air').length < 4) return 0; const at = (r) => said.some((m) => m.kind !== 'air' && r.rects.some((q) => m.x * f.mmPerPx > q[0] - 60 && m.x * f.mmPerPx < q[2] + 60 && m.y * f.mmPerPx > q[1] - 60 && m.y * f.mmPerPx < q[3] + 60)); return agreement(f, said, f.mmPerPx) - f.rooms.filter((r) => r.kind !== 'hall' && !at(r)).length; };
   const marks = printed(words, rgba, W, H, sqm), names = marks.filter((m) => m.kind !== 'air').length, full = () => !marks.length || !!home && home.agrees >= names - (names < 6 ? 1 : 2);
   const enough = sqm < 52 ? 9.5 : sqm < 78 ? 17 : 20;   // a full home with every room in a usual place scores this much
   let best = null, home = null;

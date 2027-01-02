@@ -89,13 +89,14 @@ const KNOWN = /^(AIR|C?ON|LEDGE|SUGGESTED|PARTITION|STUDY|DRY|WET|OPTIONAL|ENTRA
  *  be expected in every room. Without that only what was read counts, and a kitchen named in the living room can be a dry kitchen.
  *  bits: what is left of words that gave no name, { t, x, y }: three capitals together, away from every name, may be a name that a door or a wall runs through. DINING stands beside LIVING. */
 export function doubtNames(flat, marks, all = true, bits = []) {
+  const bare = flat.rooms.filter((r) => r.kind !== 'hall' && !marks.some((m) => m.kind !== 'air' && inside(r, m.x, m.y))).length, each = all || (bare < 3 && flat.rooms.length - bare > 4);   // nearly every room has its name: then one without is odd
   flat.lost = marks.filter((m) => m.kind !== 'air' && !flat.rooms.some((r) => inside(r, m.x, m.y))).map(({ kind, x, y }) => ({ kind, x: Math.round(x), y: Math.round(y) }));
   for (const r of flat.rooms) {
     delete r.said; const here = marks.filter((m) => m.kind !== 'air' && inside(r, m.x, m.y)), said = new Set(here.map((m) => m.kind));
     // the same name twice, well apart: two bedrooms or two bathrooms in one
     const twice = here.some((m, i) => [...BEDS, 'bath'].includes(m.kind) && here.slice(i + 1).some((o) => o.kind === m.kind && Math.hypot(o.x - m.x, o.y - m.y) > 1300));
     const dry = !all && said.size === 2 && said.has('living') && said.has('kitchen');
-    if ((said.size > 1 && !dry) || twice) r.unsure = 'two'; else if (all && !said.size && r.kind !== 'hall') r.unsure = 'unnamed'; else if (said.size && !said.has(r.kind) && !(!all && said.has('bedroom') && r.kind === 'main')) r.unsure = 'other'; else if (said.size) r.said = true;
+    if ((said.size > 1 && !dry) || twice) r.unsure = 'two'; else if (each && !said.size && r.kind !== 'hall') r.unsure = 'unnamed'; else if (said.size && !said.has(r.kind) && !(!all && said.has('bedroom') && r.kind === 'main')) r.unsure = 'other'; else if (said.size) r.said = true;
     const rest = bits.filter((b) => /^[A-Z]+$/.test(b.t) && !KNOWN.test(b.t) && inside(r, b.x, b.y) && marks.every((m) => Math.hypot(m.x - b.x, m.y - b.y) > 1200 && !(m.kind === 'living' && Math.abs(m.y - b.y) < 250))); if (!r.unsure && rest.some((b) => rest.reduce((n, o) => n + (Math.hypot(o.x - b.x, o.y - b.y) < 1000 ? o.t.length : 0), 0) > 2)) r.unsure = 'letters';
   }
   // the edge of an air-con ledge runs along the wall like the lines of a window
