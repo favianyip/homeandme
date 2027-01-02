@@ -84,11 +84,12 @@ export function readSheetDoors(flat, drawn, ink, M, mm, marks, gate, only) {
 
 /** Every door drawn open on a sheet (sheetInk of read-plan.js): a leaf and its quarter circle. { horiz, side, turn, t, a, r, sure, swing }: shut, the leaf runs
  *  along the line a from its hinge t to t + turn * r. Any ink counts under words printed over a swing. */
-export function findSwings({ line, slim, any, ink }, W, H, mm, [least, most] = [720, 1080]) {
+export function findSwings(sheet, W, H, mm, [least, most] = [720, 1080]) {
+  const { line, slim = line, any } = sheet; if (!line || !any || line.length !== W * H) throw new TypeError('findSwings needs the sheet made by sheetInk');   // a wrong sheet must not pass for a plan without doors
   const px = (v) => Math.round(v / mm), small = px(least), large = px(most), dots = [], seen = [];
   for (let d = 9; d < 84; d += 5) dots.push([Math.cos((d * Math.PI) / 180), Math.sin((d * Math.PI) / 180)]);
   for (const horiz of [true, false]) {
-    const da = horiz ? W : 1, dt = horiz ? 1 : W, arcs = new Map(), at = (look, t, a) => (horiz ? look(t, a) : look(a, t)), on = (t, a) => slim[horiz ? Math.round(a) * W + t : t * W + Math.round(a)], leaf = (t, a, side, r, most = 0) => { for (let k = 0.25; k < 0.95; k += 0.15) { const y = a + side * r * k; if (!on(t, y) && !on(t + 1, y) && !on(t - 1, y) && (--most < 0 || (!at(ink, t, y) && !at(ink, t + 1, y) && !at(ink, t - 1, y)))) return false; } return true; };
+    const da = horiz ? W : 1, dt = horiz ? 1 : W, arcs = new Map(), on = (mask, t, a) => mask[horiz ? Math.round(a) * W + t : t * W + Math.round(a)], leaf = (t, a, side, r, most = 0) => { for (let k = 0.25; k < 0.95; k += 0.15) { const y = a + side * r * k; if (!on(slim, t, y) && !on(slim, t + 1, y) && !on(slim, t - 1, y) && (--most < 0 || (!on(any, t, y) && !on(any, t + 1, y) && !on(any, t - 1, y)))) return false; } return true; };
     const ring = (at0, side, turn, r) => { let arc = arcs.get(r * 4 + side + 2 + (turn > 0 ? 1 : 0)); if (!arc) arcs.set(r * 4 + side + 2 + (turn > 0 ? 1 : 0), arc = dots.map(([c, s]) => Math.round(side * r * s) * da + Math.round(turn * r * c) * dt)); let miss = 0, fine = 0; for (const o of arc) { if (line[at0 + o]) fine++; else if (!any[at0 + o] && ++miss > 2) return -1; } return fine > dots.length / 2 ? miss : -1; };
     const swing = (t, a, side, turn, r) => { t = Math.round(t); a = Math.round(a); if (t - r < 2 || a - r < 2 || t + r > (horiz ? W : H) - 3 || a + r > (horiz ? H : W) - 3) return 0; const miss = ring(a * da + t * dt, side, turn, r); return miss >= 0 && leaf(t, a, side, r, 2) ? 1 - miss / dots.length : 0; };
     // most places have no leaf: asked first, in one step for each point along it
