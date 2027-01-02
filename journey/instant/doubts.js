@@ -50,8 +50,11 @@ export function doubts(flat) {
 
 /** Can this slanted or round wall be drawn as it is on the plan? */
 const drawable = (flat, d) => !!drawBent(structuredClone(flat), flat.bent[d.at]);
-/** A slanted or round wall that is shown straight stays on the list flat.straight, for the person who checks the request. */
-export function showStraight(flat, d) { (flat.straight ??= []).push(...flat.bent.splice(d.at, 1)); }
+/** A slanted or round wall that is shown straight stays on the list flat.straight, for the person who checks the request. The reader can take the false straight wall for a window: a solid wall has none, and where the plan is not clear the customer is asked. */
+export function showStraight(flat, d) {
+  const [wall] = flat.bent.splice(d.at, 1), [x0, y0, x1, y1] = wall.box, here = (w) => { const along = (w.from + w.to) / 2, [x, y] = w.dir === 'x' ? [along, w.at] : [w.at, along]; return x > x0 && x < x1 && y > y0 && y < y1; };
+  (flat.straight ??= []).push(wall); if (wall.as === 'wall') flat.windows = flat.windows.filter((w) => !here(w)); else if (wall.as === '') for (const w of flat.windows) if (here(w)) w.unsure = true;
+}
 /** The customer says it is as shown, or for a slanted or round wall: draw it as it is. */
 export function settle(flat, d) {
   if (d.what === 'part') flat.whole = true; else if (d.what === 'beds') flat.beds = bedrooms(flat)?.found; else if (d.what === 'bent') { if (drawBent(flat, flat.bent[d.at])) flat.bent.splice(d.at, 1); else showStraight(flat, d); } else if (['lost', 'unread'].includes(d.what)) flat[d.what].splice(d.at, 1);

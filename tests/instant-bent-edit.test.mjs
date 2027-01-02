@@ -84,6 +84,11 @@ test('walls at about 45 degrees and very short slants keep their place', () => {
   for (const d of [690, 795, 879]) for (const [e, g] of [[d + 20, d + 130], [d, d], [d + 1, d - 1]]) assert.ok(bendWall(room(6150, 5750), 'r1', [[440, 0], [440 + e, -d], [5840 - g, -d], [5840, 0]]), `bay ${d} ${e} ${g}`);
   const thin = bendWall(room(7000, 6000), 'r1', [[0, 6000], [200, 0]]); assert.ok(Math.abs(trueArea(thin) - 41.4) < 0.02);
 });
+test('a wall shown straight keeps no window that the plan does not have', () => {
+  const box = [6716, 1585, 8455, 3479], flat = (as) => ({ ...plainFlat(flats('corner')[0].seed), bent: [{ box, line: [[6716, 1585], [8455, 3479]], as }], windows: [{ room: 'r2', dir: 'x', at: 1706, from: 5204, to: 6684 }, { room: 'r2', dir: 'x', at: 1706, from: 6844, to: 8208 }, { room: 'r2', dir: 'y', at: 8268, from: 1766, to: 3266 }] });
+  const shown = (as) => { const f = flat(as); showStraight(f, { at: 0 }); assert.equal(f.straight.length, 1); return f.windows.map((w) => !!w.unsure); };
+  assert.deepEqual(shown('wall'), [false]); assert.deepEqual(shown('glass'), [false, false, false]); assert.deepEqual(shown(''), [false, true, true]);
+});
 test('the question about a slanted or round wall: drawn as it is, or shown straight, and both can be told apart afterwards', () => {
   const t = flats('bay', 6200)[0], out = (way) => beside(way, 150, 1).map((p) => p.map(Math.round)), r = byId(t.flat, t.room), line = onFloor(r, ...mix(...beside(t.path.slice(0, 2), 60, 1), 0.5)) ? out(t.path.slice().reverse()) : out(t.path), f = plainFlat(t.seed); f.bent = [{ box: boxAround(line), line }]; const d = doubts(f)[0]; assert.equal(d.what, 'bent');
   const q = question(f, d); assert.deepEqual([q.yes, q.no], ['Show it as drawn', 'Show it straight']); const g = copy(f); settle(f, d); assert.equal(f.format, 'hnm-flat-v2'); assert.equal(f.bent.length, 0); assert.ok(!f.straight); showStraight(g, d); assert.equal(g.bent.length, 0); assert.equal(confirmed(g).format, 'hnm-flat-v1'); assert.equal(confirmed(g).straight.length, 1);
