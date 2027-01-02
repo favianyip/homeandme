@@ -33,9 +33,11 @@ function problem(text) { busy(''); stage('start'); $('startErr').textContent = t
 const keep = () => { try { sessionStorage.setItem(KEEP, JSON.stringify({ stage: S.stage, flat: S.flat, look: S.look, theme: S.theme, plan: S.plan, page: S.page, shot: S.shot })); } catch (e) { if (S.shot) { S.shot = ''; keep(); } /* no room for the picture, or private mode: carry on */ } };
 
 /* ---------- the reader works in the background ---------- */
+// an old file beside new ones right after an update stops the reader as well: fresh.js loads all of them anew, once
+const FRESH = window.HNM_FRESH || { started() {}, works() {}, again: () => false };
 let worker = null, asked = 0; const waiting = new Map();
 function ask(job, canvas, options) {
-  if (!worker) { worker = new Worker(new URL('./reader.js', import.meta.url), { type: 'module' }); worker.onmessage = ({ data }) => { const w = waiting.get(data.id); waiting.delete(data.id); if (data.error) w.no(new Error(data.error)); else w.ok(data.result); }; worker.onerror = () => { for (const w of waiting.values()) w.no(new Error('reader')); waiting.clear(); worker = null; }; }
+  if (!worker) { worker = new Worker(new URL('./reader.js', import.meta.url), { type: 'module' }); worker.onmessage = ({ data }) => { const w = waiting.get(data.id); waiting.delete(data.id); if (data.error) w.no(new Error(data.error)); else { FRESH.works(); w.ok(data.result); } }; worker.onerror = () => { if (FRESH.again()) return; for (const w of waiting.values()) w.no(new Error('reader')); waiting.clear(); worker = null; }; }
   const { width: W, height: H } = canvas, rgba = pixels(canvas), id = ++asked; return new Promise((ok, no) => { waiting.set(id, { ok, no }); worker.postMessage({ id, job, rgba, W, H, options }, [rgba.buffer]); });
 }
 
@@ -278,3 +280,4 @@ if (kept && kept.flat && LOOKS[kept.look] && !(past.planSaved && past.planName !
   Object.assign(S, kept); choose4(); if (past.planSaved) FLOW.loadPlan().then((file) => { if (file && !S.file && file.name === S.plan) S.file = file; });
   const shown = () => (kept.stage === 'rooms' ? showRooms() : showDesign()), pic = new Image(); pic.onload = () => { S.picture = scaled(pic, Math.max(pic.width, pic.height)); S.ink = scaled(pic, 1000); shown(); }; pic.onerror = shown; if (S.shot) pic.src = S.shot; else shown();
 } else if (past.planSaved) FLOW.loadPlan().then((file) => { if (!file || S.file) return; S.file = file; S.plan = file.name; const z = $('drop'); z.querySelector('.dz-title').textContent = file.name; z.querySelector('.dz-note').textContent = 'Your floor plan is ready. Choose your flat size to start.'; if (size()) take(file); });
+FRESH.started();

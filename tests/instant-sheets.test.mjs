@@ -183,6 +183,16 @@ test('a window is where its pane is drawn: a wall of two lines is none, and a pi
   onlyPanes(flat, tone, 0, 10); assert.equal(flat.windows.length, 3); for (const [i, from, to] of [[0, 500, 2500], [1, 3000, 5000], [2, 1000, 3000]]) assert.ok(Math.abs(flat.windows[i].from - from) < 80 && Math.abs(flat.windows[i].to - to) < 80, JSON.stringify(flat.windows[i]));
 });
 
+test('a window drawn in the outer wall of a room without one is asked about, and a drawn wall is never an opening', async () => {
+  const { onlyPanes, wallsStay } = await import('../journey/instant/read-plan.js'), rooms = [{ id: 'r1', kind: 'living', rects: [[0, 0, 5000, 4000]] }, { id: 'r2', kind: 'bath', rects: [[0, 4200, 2000, 6000]] }, { id: 'r3', kind: 'bedroom', rects: [[2100, 4200, 6000, 7000]] }];
+  // solid walls 150 mm deep round all rooms. Panes: living top and left, bathroom left. A door of 900 mm in the wall between living room and bedroom
+  const room = (x, y) => rooms.some(({ rects: [q] }) => x > q[0] && x < q[2] && y > q[1] && y < q[3]), panes = [[1000, 3000, -150, 0], [-150, 0, 1000, 3000], [-150, 0, 4800, 5400]];
+  const tone = (px, py) => { const x = (px - 30) * 10, y = (py - 30) * 10; if (room(x, y)) return 255; if (y > 4000 && y < 4200 && x > 2600 && x < 3500) return 255; const q = panes.find((o) => x >= o[0] && x <= o[1] && y >= o[2] && y <= o[3]); if (q) { const d = q[3] - q[2] > q[1] - q[0] ? -x : -y; return [10, 75, 140].some((v) => Math.abs(v - d) < 9) ? 60 : 255; } return rooms.some(({ rects: [r] }) => x > r[0] - 150 && x < r[2] + 150 && y > r[1] - 150 && y < r[3] + 150) ? 100 : 255; };
+  const w = (dir, at) => ({ room: 'r1', dir, at, out: -1, from: 1000, to: 3000 }), flat = { rooms, windows: [w('x', 0), w('y', 0)], openings: [{ a: 'r1', b: 'r3', dir: 'x', at: 4100, from: 2100, to: 5000 }] };
+  onlyPanes(flat, tone, 30, 10); wallsStay(flat, tone, 30, 10); const [, , bath, ...more] = flat.windows, [o] = flat.openings;
+  assert.deepEqual([bath.room, bath.unsure, more.length], ['r2', true, 0]); assert.ok(Math.abs(bath.from - 4800) < 80 && Math.abs(bath.to - 5400) < 80); assert.ok(Math.abs(o.from - 2600) < 80 && Math.abs(o.to - 3500) < 80, `${o.from} ${o.to}`);
+});
+
 test('the door to the yard is found in its glass wall; where it is not, the customer is asked', () => {
   const room = (id, kind, x) => ({ id, kind, area: 7, rects: [[x, 0, x + 2000, 3000]] }), flat = () => ({ rooms: [room('r1', 'yard', 0), room('r2', 'kitchen', 2100)], windows: [], openings: [{ a: 'r1', b: 'r2', dir: 'y', at: 2050, from: 0, to: 3000 }] });
   // a bright pane between two thin lines at x 200..210, with a door from y 100 to 180
