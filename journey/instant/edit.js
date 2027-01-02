@@ -1,6 +1,6 @@
 // Home & Me instant design: the small corrections a customer can make to a plan that was read.
 // Pure functions on a flat in the "hnm-flat-v1" form. Each one changes the flat it is given.
-import { applySplit, cutsOf, edgesOf, splitRects } from './read-plan.js';
+import { applySplit, areaOf, cutsOf, edgesOf, mainPart, mergeRects, splitRects } from './read-plan.js';
 
 /** Rooms that are closed off by a wall with a door. */
 const CLOSED = ['main', 'bedroom', 'study', 'bath', 'shelter', 'store', 'yard'];
@@ -43,8 +43,17 @@ export function cutRoom(flat, p, q) {
   const room = flat.rooms.find((r) => inside(r, at, along)); if (!room) return null;
   // a corner near the line is where a wall would be built
   const near = cutsOf(room.rects).filter((c) => c.dir === dir && Math.abs(c.at - at) < 350 && c.from <= along && c.to >= along).sort((a, b) => Math.abs(a.at - at) - Math.abs(b.at - at))[0];
-  let cut = near; if (!cut) { let a = along, b = along; while (inside(room, at, a - 10) && along - a < 30000) a -= 10; while (inside(room, at, b + 10) && b - along < 30000) b += 10; cut = { dir, at: Math.round(at), from: Math.round(a), to: Math.round(b) }; }
+  let cut = near; if (!cut) { let a = along, b = along; while (inside(room, at, a - 10) && along - a < 30000) a -= 10; while (inside(room, at, b + 10) && b - along < 30000) b += 10; // the steps stop just short of the wall: the cut runs right up to it, or the two halves would still meet in the gap
+    const i = dir === 'x' ? 0 : 1, wall = (v) => room.rects.flatMap((r) => [r[i], r[i + 2]]).sort((m, n) => Math.abs(m - v) - Math.abs(n - v))[0]; cut = { dir, at: Math.round(at), from: wall(a), to: wall(b) }; }
   const parts = splitRects(room.rects, cut); if (!parts) return null; const fresh = applySplit(flat, room, parts, cut); fresh.kind = 'kitchen'; return fresh;
+}
+
+/** Take the part of a room inside a box drawn by hand out as a room of its own: for a room that another one goes round. Its sides move to walls close by. */
+export function boxRoom(flat, p, q) {
+  const box = [Math.min(p[0], q[0]), Math.min(p[1], q[1]), Math.max(p[0], q[0]), Math.max(p[1], q[1])], over = (r) => [Math.max(r[0], box[0]), Math.max(r[1], box[1]), Math.min(r[2], box[2]), Math.min(r[3], box[3])], real = (r) => r[2] - r[0] > 1 && r[3] - r[1] > 1;
+  const room = flat.rooms.map((r) => ({ r, in: areaOf(r.rects.map(over).filter(real)) })).sort((a, b) => b.in - a.in)[0].r; for (const i of [0, 1, 2, 3]) { const near = room.rects.flatMap((r) => [r[i % 2], r[(i % 2) + 2]]).sort((a, b) => Math.abs(a - box[i]) - Math.abs(b - box[i]))[0]; if (Math.abs(near - box[i]) < 350) box[i] = near; }
+  const inner = room.rects.map(over).filter(real), outer = room.rects.flatMap((r) => { const o = over(r); return real(o) ? [[r[0], r[1], r[2], o[1]], [r[0], o[3], r[2], r[3]], [r[0], o[1], o[0], o[3]], [o[2], o[1], r[2], o[3]]].filter(real) : [r]; });
+  if (areaOf(inner) < 1 || areaOf(outer) < 1 || mainPart(outer).length !== outer.length) return null; const fresh = applySplit(flat, room, [mergeRects(inner), mergeRects(outer)], {}); flat.openings.pop(); fresh.kind = 'bedroom'; return fresh;
 }
 
 /** Give the plan its true size again when the customer corrects the floor area. */

@@ -1,8 +1,8 @@
 // What the customer can put right on the Rooms page, and that the 3D flat and the request follow it.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { doubtNames, doubts, question, settle } from '../journey/instant/doubts.js';
-import { addDoor, addWindow, joinRooms, needed, setMainDoor, setWide } from '../journey/instant/edit.js';
+import { cutOff, doubtNames, doubts, question, settle } from '../journey/instant/doubts.js';
+import { addDoor, addWindow, boxRoom, cutRoom, joinRooms, needed, setMainDoor, setWide } from '../journey/instant/edit.js';
 import { buildWalls } from '../journey/instant/layout.js';
 import { confirmed } from '../journey/instant/confirmed.js';
 
@@ -56,4 +56,20 @@ test('two bedrooms read as one are asked about, and so is a printed name without
   const f = flat(), name = (kind, x, y) => ({ kind, x, y }); doubtNames(f, [name('living', 2000, 6000), name('living', 6000, 6000), name('kitchen', 1500, 2000), name('main', 4000, 500), name('bath', 7000, 2000)]); assert.ok(f.rooms.every((r) => !r.unsure)); assert.deepEqual(f.lost, []);
   doubtNames(f, [name('living', 2000, 6000), name('kitchen', 1500, 2000), name('main', 4000, 500), name('main', 4000, 3000), name('bath', 7000, 2000), name('store', 9000, 2000)]); assert.equal(f.rooms[2].unsure, 'two'); assert.deepEqual(f.lost, [{ kind: 'store', x: 9000, y: 2000 }]);
   const d = doubts(f).find((q) => q.what === 'lost'); assert.match(question(f, d).text, /names a store/); f.rooms.push(room('r9', 'store', [8200, 1000, 9800, 3000])); assert.ok(!doubts(f).some((q) => q.what === 'lost'));
+});
+
+test('a plan that runs off the picture is not taken for a whole flat', () => { const f = flat(); for (const r of f.rooms) r.rects = r.rects.map(([a, b, c, d]) => [a + 300, b + 300, c + 300, d + 300]); assert.ok(!cutOff(f, [8600, 8600])); assert.ok(cutOff(f, [8310, 8600]));
+  f.rooms = f.rooms.filter((r) => r.kind !== 'living'); assert.ok(!cutOff(f, [8600, 8600]), 'one missing room can be added by hand'); f.rooms = f.rooms.filter((r) => r.kind !== 'main'); assert.ok(cutOff(f, [8600, 8600])); });
+
+test('a line drawn by hand divides a room wherever it is drawn, also when it stops short of the walls', () => {
+  const wide = () => ({ ...flat(), rooms: [room('r1', 'living', [3, 4107, 7998, 8003])], openings: [], windows: [] });
+  for (const [p, q] of [[[200, 6001], [7700, 6020]], [[4003, 4300], [4010, 7800]], [[2500, 5555], [5000, 5560]]]) { const f = wide(), fresh = cutRoom(f, p, q); assert.ok(fresh, JSON.stringify([p, q])); assert.equal(f.rooms.length, 2); }
+  // round a corner: the line closes only the kitchen end of an L
+  const f = wide(); f.rooms[0].rects = [[0, 0, 8000, 4000], [5003, 4000, 8000, 9000]]; assert.ok(cutRoom(f, [5300, 6000], [7700, 6000])); assert.equal(f.rooms.length, 2);
+  const g = wide(); assert.equal(cutRoom(g, [20000, 500], [20000, 900]), null); assert.equal(g.rooms.length, 1);
+});
+
+test('a box drawn by hand takes a bedroom out of the living room that goes round it', () => {
+  const f = flat(); f.rooms[0].rects = [[0, 4100, 8000, 8000]]; f.windows = [{ room: 'r1', dir: 'y', at: 8000, out: 1, from: 6500, to: 7500 }]; const fresh = boxRoom(f, [5003, 5508], [7900, 7950]); assert.deepEqual(fresh.rects, [[5003, 5508, 8000, 8000]]);
+  assert.equal(f.windows[0].room, fresh.id); assert.equal(Math.round(f.rooms.reduce((t, r) => t + r.area, 0) * 10), Math.round(flat().rooms.reduce((t, r) => t + r.area, 0) * 10)); assert.ok(!f.openings.some((o) => o.a === undefined || o.at === undefined)); assert.equal(boxRoom(flat(), [0, 4100], [8000, 8000]), null);
 });

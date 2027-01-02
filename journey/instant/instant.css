@@ -30,6 +30,15 @@
 .trace text { font: 500 1px/1 var(--font-body); fill: var(--color-ink); text-anchor: middle; pointer-events: none; }
 .need { margin-top: var(--space-md); font-weight: 700; }
 .need p { margin: 0 0 var(--space-xs); }
+#doorAsk { scroll-margin-top: 5rem; }
+.review { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: var(--space-md); margin: var(--space-md) 0; padding: 0; list-style: none; font-weight: 400; }
+.review li { display: flex; min-width: 0; gap: var(--space-sm); align-items: start; }
+.review canvas { flex: none; width: 7.5rem; height: auto; background: #fff; }
+.review div { flex: 1; display: grid; justify-items: start; gap: var(--space-2xs); min-width: 0; }
+.review select { width: 100%; min-width: 0; min-height: 44px; font-size: var(--text-sm); }
+.review p { margin: 0; font-size: var(--text-sm); }
+.review .textlink { min-height: 32px; font-size: var(--text-sm); }
+#doorYes:disabled { opacity: 0.45; cursor: default; }
 .key { display: flex; flex-wrap: wrap; gap: var(--space-2xs) var(--space-lg); margin: var(--space-sm) 0 0; padding: 0; list-style: none; font-size: var(--text-sm); }
 .key li::before { content: ''; display: inline-block; width: 1.5rem; margin-right: var(--space-xs); border-top: 4px solid var(--line, #2f7d4a); vertical-align: middle; }
 .key__main { --line: #a3261c; }
@@ -43,6 +52,7 @@
 .fix { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-sm) var(--space-lg); margin-top: var(--space-md); }
 .fix .field { flex: 1 1 14rem; }
 .fix__more { display: flex; flex-wrap: wrap; gap: 0 var(--space-lg); }
+.fix__more .textlink { white-space: normal; text-align: left; }
 .textlink { border: 0; padding: 0; background: none; font: inherit; cursor: pointer; }
 .size-field { max-width: 15rem; margin-top: var(--space-lg); }
 .truth .linkbtn { min-height: 32px; }

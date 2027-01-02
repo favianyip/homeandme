@@ -15,6 +15,10 @@ function bedrooms(flat) {
   const usual = USUAL[flat.size], found = flat.rooms.filter((r) => BEDS.includes(r.kind)).length; return !usual || flat.beds === found || (found >= usual[0] && found <= usual[1]) ? null : { found, usual: usual[0] };
 }
 
+/** Is only a part of the flat on the picture? Then a room ends at the edge of the picture and not at a wall, or two of the four kinds of room that every
+ *  flat has were not found. span: width and height of the picture in mm. */
+export function cutOff(flat, span) { return [['living'], ['kitchen'], ['bath'], BEDS].filter((l) => !flat.rooms.some((r) => l.includes(r.kind))).length > 1 || flat.rooms.some((r) => edgesOf(r.rects).some((e) => e.to - e.from > 900 && Math.min(e.at, span[e.dir === 'x' ? 1 : 0] - e.at) < 60)); }
+
 /** Every open question, rooms first: { what: 'beds' | 'lost' | 'room' | 'dark' | 'door' | 'window', why, room } or { ..., at: place in its list }. */
 export function doubts(flat) {
   const kind = (id) => (flat.rooms.find((r) => r.id === id) || {}).kind, list = [], next = (r) => flat.openings.filter((o) => o.a === r.id || o.b === r.id).map((o) => kind(o.a === r.id ? o.b : o.a));
@@ -48,14 +52,17 @@ export function question(flat, d) {
   const kind = KINDS[flat.rooms.find((r) => r.id === d.room).kind].toLowerCase(); return { text: d.why === 'through' ? `The only other way to a bedroom seems to run through this ${kind}. Are its name, walls and doors right?` : `${ROOMS[d.why]} ${kind}. Are its name and its walls right?`, yes: 'Yes, it is right', no: 'Correct it', team: true };
 }
 
+/** Rooms whose name is only our guess: not printed on the plan where we could read it, and not yet confirmed by the customer. */
+export const guessed = (flat) => flat.rooms.filter((r) => !r.said && !r.sure);
+
 /** What the reader makes of the printed names: a room without one, or with two, may have the wrong borders. marks: { kind, x, y } in mm. */
 export function doubtNames(flat, marks) {
   flat.lost = marks.filter((m) => m.kind !== 'air' && !flat.rooms.some((r) => inside(r, m.x, m.y))).map(({ kind, x, y }) => ({ kind, x: Math.round(x), y: Math.round(y) }));
   for (const r of flat.rooms) {
-    const here = marks.filter((m) => m.kind !== 'air' && inside(r, m.x, m.y)), said = new Set(here.map((m) => m.kind));
+    delete r.said; const here = marks.filter((m) => m.kind !== 'air' && inside(r, m.x, m.y)), said = new Set(here.map((m) => m.kind));
     // the same name twice, well apart: two bedrooms or two bathrooms in one
     const twice = here.some((m, i) => [...BEDS, 'bath'].includes(m.kind) && here.slice(i + 1).some((o) => o.kind === m.kind && Math.hypot(o.x - m.x, o.y - m.y) > 1300));
-    if (said.size > 1 || twice) r.unsure = 'two'; else if (!said.size && r.kind !== 'hall') r.unsure = 'unnamed'; else if (said.size && !said.has(r.kind)) r.unsure = 'other';
+    if (said.size > 1 || twice) r.unsure = 'two'; else if (!said.size && r.kind !== 'hall') r.unsure = 'unnamed'; else if (said.size && !said.has(r.kind)) r.unsure = 'other'; else if (said.size) r.said = true;
   }
   // the edge of an air-con ledge runs along the wall like the lines of a window
   for (const w of flat.windows) for (const m of marks) if (m.kind === 'air') { const [across, along] = w.dir === 'x' ? [m.y, m.x] : [m.x, m.y], far = (across - w.at) * w.out; if (far > 0 && far < 1600 && along > w.from - 600 && along < w.to + 600) w.unsure = true; }
