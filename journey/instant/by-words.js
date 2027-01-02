@@ -205,10 +205,18 @@ function doorInGlass(cut, tone, M, mm) {
   const across = cut.dir === 'x', far = Math.round(130 / mm), step = Math.max(mm, 15), stretch = []; let all = 0, glass = 0;
   for (let t = cut.from + 60; t < cut.to - 60; t += step) {
     const line = []; for (let o = -far; o <= far; o++) line.push(across ? tone(t / mm + M, cut.at / mm + o + M) : tone(cut.at / mm + o + M, t / mm + M));
-    const pane = line.some((v, i) => i > 1 && i < line.length - 2 && v > Math.min(...line.slice(Math.max(0, i - 4), i)) + 30 && v > Math.min(...line.slice(i + 1, i + 5)) + 30); all++; if (pane || Math.min(...line) < 90) { glass++; stretch.push(null); } else stretch.push(t);
+    const pane = line.some((v, i) => i > 1 && i < line.length - 2 && v > Math.min(...line.slice(Math.max(0, i - 4), i)) + 42 && v > Math.min(...line.slice(i + 1, i + 5)) + 42); all++; if (pane || Math.min(...line) < 90) { glass++; stretch.push(null); } else stretch.push(t);
   }
   let best = null, from = null; for (const t of [...stretch, null]) { if (t !== null) { from ??= t; best = !best || t - from > best[1] - best[0] ? [from, t] : best; } else from = null; }
-  return best && glass > all * 0.25 && best[1] - best[0] > 550 && best[1] - best[0] < 1300 ? [best[0] - 70, best[1] + 70] : null;   // with its frame
+  return best && glass > all * 0.25 && best[1] - best[0] > 550 && best[1] - best[0] < 1300 ? best : null;
+}
+
+/** The way from the kitchen to its yard is a door, often in a glass partition. Read as wide as the yard, it is looked for once more; where it is not found the customer is asked. */
+export function yardDoors(flat, tone, M, mm) {
+  for (const o of flat.openings) {
+    const kinds = [o.a, o.b].map((id) => (flat.rooms.find((r) => r.id === id) || {}).kind); if (o.path || o.to - o.from < 1200 || !kinds.includes('yard') || !kinds.includes('kitchen')) continue;
+    const door = doorInGlass(o, tone, M, mm); if (door) Object.assign(o, { from: Math.round(door[0]), to: Math.round(door[1]), wide: false }); else o.unsure = true;
+  }
 }
 
 /** Two different names in one room: it is divided at the wall drawn between them, or else at its narrowest place, where the door
@@ -371,5 +379,18 @@ export function readSheetWindows(flat, ink, grey, M, mm, leaves = []) {
     // a living room or a bedroom always has one: on a small picture its thin lines run together, and it is the darkest part of the wall
     if (!found.length && lit) { const { ink: dark, ...best } = maybe.sort((a, b) => b.ink - a.ink)[0] || { ink: -1 }; if (flat.way === 'names' && before.length) found.push({ ...before.sort((a, b) => b.to - b.from - a.to + a.from)[0], unsure: true }); else if (dark > 0) found.push(flat.way === 'names' ? { ...best, unsure: true } : best); }
     flat.windows.push(...(found.length || flat.way === 'names' ? found : before));
+  }
+}
+
+/** Between living room, hallway and kitchen a gap in the wall can have no door at all. Where the plan draws no leaf with its swing and no panel across the gap, the way is open. */
+export function openWays(flat, sheet, W, H, M, mm) {
+  const kind = (id) => (flat.rooms.find((r) => r.id === id) || {}).kind, free = flat.openings.filter((o) => !o.path && [o.a, o.b].every((id) => ['living', 'hall', 'kitchen'].includes(kind(id))) && o.to - o.from > 700); if (!free.length) return;
+  const swings = clearSwings(findSwings(sheet, W, H, mm, [560, 1100]), sheet, W);
+  for (const o of free) {
+    const width = o.to - o.from, mid = (o.from + o.to) / 2, hung = swings.some((s) => s.horiz === (o.dir === 'x') && Math.abs((s.a - M) * mm - o.at) < 300 && Math.abs((s.t + (s.turn * s.r) / 2 - M) * mm - mid) < width / 2);
+    // the leaf alone, standing at one end of the gap: part of its swing can be gone with the letters
+    const at = (t, d) => { const [x, y] = o.dir === 'x' ? [t, o.at + d] : [o.at + d, t]; return sheet.drawn(x / mm + M, y / mm + M); }, leaf = [o.from, o.to].some((end) => [1, -1].some((side) => { for (let t = end - 130; t <= end + 130; t += mm) { let n = 0; for (let k = 0.2; k < 0.9; k += 0.05) if (at(t, side * width * k)) n++; if (n > 12 && !at(t, side * width * 1.25) && !at(t, side * width * 1.35)) return true; } return false; }));
+    let line = 0, all = 0; for (let t = o.from + width * 0.12; t < o.to - width * 0.12; t += 40) { all++; for (let d = -160; d <= 160; d += mm) { const [x, y] = o.dir === 'x' ? [t, o.at + d] : [o.at + d, t]; if (sheet.drawn(x / mm + M, y / mm + M) || sheet.ink(x / mm + M, y / mm + M)) { line++; break; } } }
+    if (o.wide ? line > all * 0.8 : !hung && !leaf && line < all * 0.35) o.wide = !o.wide;   // a side taken as open can have a sliding door drawn along it
   }
 }

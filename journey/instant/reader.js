@@ -16,7 +16,7 @@ const JOBS = {
   straighten: (rgba, W, H) => straighten(rgba, W, H),
   /** The letters alone for the text reader, and the sheet without them: letters are not walls. On a coloured plan the floor beside them is painted over them. */
   letters(rgba, W, H) {
-    const letters = lettersOnly(toGray(rgba, W, H), W, H); if (uncoloured(rgba)) { for (let i = 0; i < letters.length; i++) if (letters[i] < 250) rgba[i * 4] = rgba[i * 4 + 1] = rgba[i * 4 + 2] = 255; } else paintOver(rgba, letters, W, H);
+    const letters = lettersOnly(toGray(rgba, W, H), W, H, rgba); if (uncoloured(rgba)) { for (let i = 0; i < letters.length; i++) if (letters[i] < 250) rgba[i * 4] = rgba[i * 4 + 1] = rgba[i * 4 + 2] = 255; } else paintOver(rgba, letters, W, H);
     return { letters, sheet: rgba };
   },
 };
