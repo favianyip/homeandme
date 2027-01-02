@@ -103,9 +103,10 @@
   }
 
   // ---- live site: a person reviews every request first, and Send really sends
-  function showRooms(rooms) {
+  function showRooms(all) {
+    var rooms = HNM_SEND.carried(all).rooms, bent = all && !rooms;      // rooms with a slanted or round wall go to our designer
     document.getElementById('rowRooms').hidden = document.getElementById('roomsLink').hidden = false;
-    put('vRooms', rooms ? rooms.rooms.length + ' rooms, confirmed by you' : 'Our designer reads them from your plan');
+    put('vRooms', rooms ? rooms.rooms.length + ' rooms, confirmed by you' : bent ? 'Your flat has a slanted or round wall. Our designer draws it from your plan' : 'Our designer reads them from your plan');
     document.getElementById('lead').textContent = rooms ? 'Your pictures are free. We start as soon as you send this.' : 'Your pictures are free. A designer starts with your plan, so this takes longer.';
     document.getElementById('nextSteps').innerHTML = rooms
       ? '<li>We furnish your flat in your theme and make four pictures. This takes about 5 minutes, longer when other homes are ahead of yours.</li>' +
