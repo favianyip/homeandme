@@ -99,7 +99,7 @@ export function boxBent(room, box) {
 /* ---------- as drawn on the plan ---------- */
 
 /**
- * Give a room the slanted or round wall the reader saw on the plan. seen: { line }, along the outer face of the wall with the flat on its right hand.
+ * Give a room the slanted or round wall the reader saw on the plan. seen: { line, thick }, the line along the outer face of the wall with the flat on its right hand, and how thick the wall is.
  * Returns the room, or null (and changes nothing) when the wall cannot be placed.
  */
 export function drawBent(flat, seen) {
@@ -108,7 +108,7 @@ export function drawBent(flat, seen) {
   const near = (r, p) => Math.min(...outlineOf(r).flatMap((l) => l.map((a, i) => nearest(a, l[(i + 1) % l.length], p).far)), onFloor(r, ...p) ? 0 : 1e9), middle = mix(line[0], line.at(-1), 0.5);
   const rooms = flat.rooms.map((r) => ({ r, far: Math.min(...[line[0], line.at(-1), middle].map((p) => near(r, p))), ends: near(r, line[0]) + near(r, line.at(-1)) })).filter((q) => q.far < 1200).sort((a, b) => a.ends - b.ends);
   for (const { r } of rooms) {
-    const loops = outlineOf(r), gap = (p) => near(r, p), thick = Math.min(WALL, Math.max(60, Math.min(...[line[0], line.at(-1)].map((p) => (onFloor(r, ...p) ? WALL : gap(p))).filter((v) => v < WALL), 150)));
+    const loops = outlineOf(r), gap = (p) => near(r, p), thick = seen.thick || Math.min(WALL, Math.max(60, Math.min(...[line[0], line.at(-1)].map((p) => (onFloor(r, ...p) ? WALL : gap(p))).filter((v) => v < WALL), 150)));
     const path = beside(line, thick, -1); for (const end of [0, path.length - 1]) { const p = path[end], q = path[end ? end - 1 : 1], l = far(q, p), way = [(p[0] - q[0]) / l, (p[1] - q[1]) / l], a = [p[0] - way[0] * Math.min(l * 0.9, 600), p[1] - way[1] * Math.min(l * 0.9, 600)], b = [p[0] + way[0] * 900, p[1] + way[1] * 900]; let best = null;
       for (const o of loops) o.forEach((u, i) => { const v = o[(i + 1) % o.length]; if (!crossing(a, b, u, v)) return; const d = (b[0] - a[0]) * (v[1] - u[1]) - (b[1] - a[1]) * (v[0] - u[0]), t = ((u[0] - a[0]) * (v[1] - u[1]) - (u[1] - a[1]) * (v[0] - u[0])) / d, x = mix(a, b, t); if (!best || far(x, p) < far(best, p)) best = x; }); if (best) path[end] = best; }
     if (bendWall(flat, r.id, path.map((p) => p.map(Math.round)))) return r;

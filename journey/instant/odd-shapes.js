@@ -20,7 +20,7 @@ function paper(rgba, W, H, flat, disc = 0) {
   const wet = (out) => flat.rooms.filter((r) => { const l = r.rects.flatMap(spots); return l.reduce((t, p) => t + out[p], 0) > l.length * 0.3; }); let out = flood(), open = wet(out);
   if (open.length) { for (const w of flat.windows) if (open.some((r) => r.id === w.room)) close(w); for (const o of flat.openings) if (open.some((r) => r.id === o.a || r.id === o.b)) close(o); out = flood(); open = wet(out); }
   if (open.length) { for (const r of open) for (const q of r.rects) for (const p of spots(q)) shut[p] = 1; out = flood(); }
-  return { out, ink };
+  return { out, ink, rgba };
 }
 
 /** Where a disc of r pixels can roll when it comes from outside the picture. */
@@ -46,13 +46,23 @@ function solid(run, { out, ink }, W, H, flat) {
   return deep > all * 0.5;
 }
 
+/** How thick the wall behind this run is, in mm: from the outline to where the colour of the floor begins. 0 where that is not clear. */
+function thickness(run, { rgba }, W, H, flat) {
+  const mm = flat.mmPerPx, found = []; for (let n = 2; n < 11; n++) {
+    const i = Math.round((run.length - 1) * (n / 12)), a = run[Math.max(0, i - 6)], b = run[Math.min(run.length - 1, i + 6)], q = run[i], c = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, side = [-(b[1] - a[1]) / c, (b[0] - a[0]) / c];
+    const seen = (d) => { const x = Math.round(q[0] + (side[0] * d) / mm), y = Math.round(q[1] + (side[1] * d) / mm), p = (y * W + x) * 4; return x < 0 || y < 0 || x >= W || y >= H ? [0, 0, 0] : [rgba[p], rgba[p + 1], rgba[p + 2]]; }, deep = [280, 310, 340, 370, 400].map(seen), floor = [0, 1, 2].map((k) => deep.map((v) => v[k]).sort((u, v) => u - v)[2]);
+    let last = 0; for (let d = 0; d < 260; d += mm / 2) if (seen(d).some((v, k) => Math.abs(v - floor[k]) > 40)) last = d; found.push(last + mm / 2);
+  }
+  found.sort((a, b) => a - b); return found[6] - found[2] < 50 && found[4] > 60 && found[4] < 250 ? Math.round(found[4]) : 0;
+}
+
 /** The corners of a run of points: no point of the run is further than `off` from the line through them. */
 function corners(run, off) {
   const a = run[0], b = run[run.length - 1], c = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; let far = 0, at = 0; run.forEach((q, i) => { const d = Math.abs((q[0] - a[0]) * (b[1] - a[1]) - (q[1] - a[1]) * (b[0] - a[0])) / c; if (d > far) { far = d; at = i; } });
   return far <= off || run.length < 3 ? [a, b] : [...corners(run.slice(0, at + 1), off).slice(0, -1), ...corners(run.slice(at), off)];
 }
 
-/** Slanted and round pieces of the outline of the flat: { box, line } in mm. The line runs along the outer face of the wall. */
+/** Slanted and round pieces of the outline of the flat: { box, line, thick } in mm. The line runs along the outer face of the wall; thick is how thick the wall is, 0 where that is not clear. */
 function slants(sheet, W, H, flat) {
   const mm = flat.mmPerPx, { out, ink } = sheet, drawn = within(ink, W, H, 2.5, 1, 1), fat = Math.max(1.5, 55 / mm), step = Math.max(4, Math.round(CHORD / mm)), found = [];
   // thin lines that stick out, such as measures, are shaved off; what is left and touches the rooms is the flat
@@ -66,7 +76,7 @@ function slants(sheet, W, H, flat) {
     const at = hit.indexOf(0); if (at < 0) continue; for (let i = 0, last = -1e9; i < n; i++) { const k = (at + i) % n; if (!hit[k]) continue; if (i - last > 1 && (i - last) * mm < BULGE) for (let m = last + 1; m < i; m++) hit[(at + m) % n] = 1; last = i; }   // the top of a bay runs straight
     for (let i = 0; i < n;) {
       if (!hit[(at + i) % n]) { i++; continue; } const run = []; while (i < n && hit[(at + i) % n]) run.push(pt(at + i++)); const a = run[0], b = run[run.length - 1]; if (Math.hypot(a[0] - b[0], a[1] - b[1]) * mm < LEAST || !solid(run, sheet, W, H, flat)) continue;
-      const xs = run.map((q) => q[0] * mm), ys = run.map((q) => q[1] * mm), box = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; if (Math.min(box[2] - box[0], box[3] - box[1]) > 220) found.push({ box: box.map(Math.round), line: corners(run, 40 / mm).map((q) => q.map((v) => Math.round(v * mm))) });
+      const xs = run.map((q) => q[0] * mm), ys = run.map((q) => q[1] * mm), box = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; if (Math.min(box[2] - box[0], box[3] - box[1]) > 220) found.push({ box: box.map(Math.round), line: corners(run, 22 / mm).map((q) => q.map((v) => Math.round(v * mm))), thick: thickness(run, sheet, W, H, flat) });
     }
   }
   return found;
