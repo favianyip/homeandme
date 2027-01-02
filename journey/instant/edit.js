@@ -37,8 +37,8 @@ export function joinRooms(flat, id, into) {
   flat.openings = flat.openings.filter((o) => !((o.a === id && o.b === into) || (o.b === id && o.a === into))); for (const o of flat.openings) { if (o.a === id) o.a = into; if (o.b === id) o.b = into; } for (const w of flat.windows) if (w.room === id) w.room = into; return flat;
 }
 
-/** Both halves of a divided room need an answer of their own: what was said about the whole no longer counts. */
-function divide(flat, room, parts, cut, kind) { const fresh = applySplit(flat, room, parts, cut); fresh.kind = kind; for (const k of ['said', 'sure', 'unsure', 'dark']) delete room[k]; return fresh; }
+/** Both halves of a divided room need an answer of their own: what was said about the whole no longer counts. The new one is first taken for a room the flat still lacks. */
+function divide(flat, room, parts, cut, kind) { const fresh = applySplit(flat, room, parts, cut); const lack = missing(flat); fresh.kind = lack && lack !== 'door' ? lack : kind; for (const k of ['said', 'sure', 'unsure', 'dark']) delete room[k]; return fresh; }
 
 /** Divide a room along a line drawn by hand, from p to q. Returns the new room, or null when the line does not cut it. */
 export function cutRoom(flat, p, q) {
