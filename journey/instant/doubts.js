@@ -15,9 +15,12 @@ function bedrooms(flat) {
   const usual = USUAL[flat.size], found = flat.rooms.filter((r) => BEDS.includes(r.kind)).length; return !usual || flat.beds === found || (found >= usual[0] && found <= usual[1]) ? null : { found, usual: usual[0] };
 }
 
+/** Were two of the four kinds of room that every flat has not found? */
+export const kindsLacking = (flat) => [['living'], ['kitchen'], ['bath'], BEDS].filter((l) => !flat.rooms.some((r) => l.includes(r.kind))).length > 1;
+
 /** Is only a part of the flat on the picture? Then a room ends at the edge of the picture and not at a wall, or two of the four kinds of room that every
  *  flat has were not found. span: width and height of the picture in mm. */
-export function cutOff(flat, span) { return [['living'], ['kitchen'], ['bath'], BEDS].filter((l) => !flat.rooms.some((r) => l.includes(r.kind))).length > 1 || flat.rooms.some((r) => edgesOf(r.rects).some((e) => e.to - e.from > 900 && Math.min(e.at, span[e.dir === 'x' ? 1 : 0] - e.at) < 60)); }
+export function cutOff(flat, span) { return kindsLacking(flat) || flat.rooms.some((r) => edgesOf(r.rects).some((e) => e.to - e.from > 900 && Math.min(e.at, span[e.dir === 'x' ? 1 : 0] - e.at) < 60)); }
 
 /** Every open question, rooms first: { what: 'bent' | 'beds' | 'lost' | 'unread' | 'room' | 'dark' | 'door' | 'window', why, room } or { ..., at: place in its list }. */
 export function doubts(flat) {
@@ -36,9 +39,9 @@ export function doubts(flat) {
   return list;
 }
 
-/** The customer says it is as shown. */
+/** The customer says it is as shown. A slanted or round wall that is shown straight stays on the list flat.straight. */
 export function settle(flat, d) {
-  if (d.what === 'beds') flat.beds = bedrooms(flat)?.found; else if (['lost', 'unread', 'bent'].includes(d.what)) flat[d.what].splice(d.at, 1);
+  if (d.what === 'beds') flat.beds = bedrooms(flat)?.found; else if (d.what === 'bent') (flat.straight ??= []).push(...flat.bent.splice(d.at, 1)); else if (['lost', 'unread'].includes(d.what)) flat[d.what].splice(d.at, 1);
   else if (d.what === 'door') delete flat.openings[d.at].unsure; else if (d.what === 'window') delete flat.windows[d.at].unsure; else { const r = flat.rooms.find((q) => q.id === d.room); if (d.what === 'dark') r.dark = true; else { r.sure = true; delete r.unsure; } }
 }
 

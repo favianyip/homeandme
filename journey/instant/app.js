@@ -2,7 +2,7 @@
 import { KINDS, edgesOf } from './read-plan.js';
 import { printedArea } from './area.js';
 import { openPlan, picturePage } from './pages.js';
-import { cutOff, doubts, guessed, merged, question, settle } from './doubts.js';
+import { cutOff, doubts, guessed, kindsLacking, merged, question, settle } from './doubts.js';
 import { addDoor, addRoom, addWindow, boxRoom, cutRoom, joinRooms, linkRooms, missing, needed, neighbours, removeRoom, resize, setKind, setMainDoor, setWide } from './edit.js';
 import { growRoom } from './grow.js';
 import { named } from './lettering.js';
@@ -93,7 +93,7 @@ async function read(b) {
   const k = 1000 / Math.max(box[2], box[3]), printed = await p.words().catch(() => []), sqm = printedArea(printed, b) || await pictured(p, b) || size(), words = printed.map((w) => ({ t: w.t, x: (w.x - box[0]) * k, y: (w.y - box[1]) * k })).filter((w) => w.x > 0 && w.y > 0 && w.x < box[2] * k && w.y < box[3] * k); let flat = null, got = null;
   try { got = named(words) > 2 ? { picture: await p.draw(box, 1400), sheet: await p.draw(box), words } : await legible(p, box); flat = await ask('read', got.sheet, { sqm, words: got.words }); if (flat.ok) Object.assign(flat, await ask('odd', got.lettered || got.sheet, { flat, words: got.words })); } catch (e) { flat = null; }
   const whole = flat && flat.ok && !cutOff(flat, [got.sheet.width * flat.mmPerPx, got.sheet.height * flat.mmPerPx]);
-  if (!whole || flat.rooms.length < 2) { busy(''); await showPage(); $('pickLead').textContent = flat && flat.ok && !whole ? 'Part of your flat seems to be cut off. Please add a picture that shows the whole plan, with every outer wall. Or our designer can look at it for you.' : 'We could not read the rooms there. Drag a box close to the outer walls of your flat, or add a clear picture of the whole plan. Or our designer can read it for you.'; return; }
+  if (!whole || flat.rooms.length < 2) { busy(''); await showPage(); $('pickLead').textContent = flat && flat.ok && !whole ? (kindsLacking(flat) ? 'We could not read all the rooms on this plan. Drag a box close to the outer walls of your flat, or add a clearer picture. Or our designer can read it for you.' : 'Part of your flat seems to be cut off. Please add a picture that shows the whole plan, with every outer wall. Or our designer can look at it for you.') : 'We could not read the rooms there. Drag a box close to the outer walls of your flat, or add a clear picture of the whole plan. Or our designer can read it for you.'; return; }
   flat.size = sizeName(); S.flat = linkRooms(flat); S.crop = box; S.picture = got.picture; S.ink = got.sheet; S.shot = got.picture.toDataURL('image/jpeg', 0.8); S.past = []; S.doorSure = false; busy(''); showRooms();
 }
 function showRooms() {
@@ -167,10 +167,10 @@ function tapping() {
   });
 }
 /** Adds the room around this point, when there are walls or other rooms all round it. */
-function addAt(x, y) {
+function addAt(x, y, shape = null) {
   const c = S.ink, mm = S.flat.mmPerPx, data = pixels(c), dark = (a, b) => { const i = Math.round(a / mm), j = Math.round(b / mm), n = (j * c.width + i) * 4; return i >= 0 && j >= 0 && i < c.width && j < c.height && data[n] + data[n + 1] + data[n + 2] < 510; };
-  const box = growRoom(S.flat, dark, x, y, mm, S.span); if (!box) return false;
-  const lack = missing(S.flat); change(() => { S.chosen = addRoom(S.flat, box, lack && lack !== 'door' ? lack : 'bedroom').id; }); pickTool(''); drawRooms(); needs(); return true;
+  const box = growRoom(S.flat, dark, x, y, mm, S.span), rects = box ? [box] : shape; if (!rects || !rects.length) return false;
+  const lack = missing(S.flat); change(() => { S.chosen = addRoom(S.flat, rects, lack && lack !== 'door' ? lack : 'bedroom').id; }); pickTool(''); drawRooms(); needs(); return true;
 }
 
 /* ---------- 4. the design ---------- */
@@ -251,7 +251,7 @@ $('build').onclick = confirmRooms; $('askTeam').onclick = toTeam;
 $('doorYes').onclick = () => { S.doorSure = true; $('doorAsk').hidden = true; showDesign(); }; for (const [b, tool] of [['doorNo', 'door'], ['wayNo', 'way'], ['windowNo', 'window']]) $(b).onclick = () => { $('doorAsk').hidden = true; pickTool(tool); drawRooms(); $('trace').scrollIntoView({ block: 'center' }); }; $('nameNo').onclick = () => { $('doorAsk').hidden = true; $('trace').scrollIntoView({ block: 'center' }); }; $('back').onclick = () => { S.chosen = null; showRooms(); };
 for (const k of Object.keys(TOOLS)) $(k).onclick = () => { S.chosen = S.picked = null; $('doorAsk').hidden = true; pickTool(S.tool === k ? '' : k); drawRooms(); };
 $('unsureYes').onclick = () => answer((d) => change(() => settle(S.flat, d)));
-$('unsureNo').onclick = () => answer((d) => { if (d.list) dropGap(d.list, d.at); else if (d.what === 'dark') { pickTool('window'); drawRooms(); } else if (d.what === 'lost') { pickTool('add'); $('toolNote').textContent = 'Tap the middle of that room. If nothing is added there, our designer can read your plan.'; drawRooms(); } else if (d.what === 'unread') { if (!addAt(...S.flat.unread[d.at].at)) { pickTool('add'); $('toolNote').textContent = 'Tap the middle of that room. If nothing is added there, our designer can read your plan.'; drawRooms(); } } else if (d.what === 'beds') { $('unsure').hidden = true; $('toolNote').textContent = 'Tap a room to rename it. Two rooms read as one: Divide a room. A room without colour: Add a room.'; } else { const r = S.flat.rooms.find((q) => q.id === d.room); if (merged(r)) pickTool('cut'); else S.chosen = r.id; drawRooms(); $('unsure').hidden = true; if (S.chosen) $('kind').focus({ preventScroll: true }); } });
+$('unsureNo').onclick = () => answer((d) => { if (d.list) dropGap(d.list, d.at); else if (d.what === 'dark') { pickTool('window'); drawRooms(); } else if (d.what === 'lost') { pickTool('add'); $('toolNote').textContent = 'Tap the middle of that room. If nothing is added there, our designer can read your plan.'; drawRooms(); } else if (d.what === 'unread') { const u = S.flat.unread[d.at]; if (!addAt(...u.at, u.rects)) { pickTool('add'); $('toolNote').textContent = 'We could not add it from here. Tap the middle of that room. If nothing is added there, our designer can read your plan.'; drawRooms(); } } else if (d.what === 'beds') { $('unsure').hidden = true; $('toolNote').textContent = 'Tap a room to rename it. Two rooms read as one: Divide a room. A room without colour: Add a room.'; } else { const r = S.flat.rooms.find((q) => q.id === d.room); if (merged(r)) pickTool('cut'); else S.chosen = r.id; drawRooms(); $('unsure').hidden = true; if (S.chosen) $('kind').focus({ preventScroll: true }); } });
 $('unsureTeam').onclick = toTeam; $('unsureMove').onclick = () => answer((d) => moveGap(d.list, d.at));
 $('gapMove').onclick = () => moveGap(S.picked.list, S.picked.at); $('gapDrop').onclick = () => dropGap(S.picked.list, S.picked.at); $('gapDone').onclick = () => { const g = S.picked; S.picked = null; if (S.flat[g.list][g.at].unsure) change(() => { delete S.flat[g.list][g.at].unsure; }); else drawRooms(); };
 $('gapWide').onclick = () => { const g = S.picked; change(() => { const o = S.flat.openings[g.at]; setWide(S.flat, o, !o.wide); delete o.unsure; }); };

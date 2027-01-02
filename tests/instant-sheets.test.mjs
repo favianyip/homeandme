@@ -52,7 +52,7 @@ test('the page knows what is still missing, and the customer can put it right', 
   const flat = { rooms: [room('r1', 'living', [0, 0, 4000, 5000]), room('r2', 'kitchen', [4100, 0, 6500, 3000]), room('r3', 'bath', [4100, 3100, 6500, 5000])], openings: [], windows: [{ room: 'r1', dir: 'x', at: 0, from: 1000, to: 3000, out: -1 }] };
   assert.equal(missing(flat), 'bedroom');
   const wall = (x, y) => (x > -2100 && x < 4100 && y > 5000 && y < 9100) && !(x > 0 && x < 3000 && y > 5100 && y < 8500), box = growRoom(flat, wall, 1500, 7000, 20, [12000, 12000]); assert.ok(box);
-  assert.ok(Math.abs(box[2] - box[0] - 3000) < 120 && Math.abs(box[3] - box[1] - 3400) < 120, String(box)); addRoom(flat, box, 'bedroom'); linkRooms(flat);
+  assert.ok(Math.abs(box[2] - box[0] - 3000) < 120 && Math.abs(box[3] - box[1] - 3400) < 120, String(box)); addRoom(flat, [box], 'bedroom'); linkRooms(flat);
   const met = new Set(['r1']); for (let n = 0; n < 4; n++) for (const o of flat.openings) if (met.has(o.a) || met.has(o.b)) { met.add(o.a); met.add(o.b); } assert.equal(met.size, 4, 'every room has a way in');
   assert.equal(missing(flat), 'door'); assert.equal(setMainDoor(flat, 2000, 2500), false, 'the middle of a room is no place for a door');
   assert.equal(setMainDoor(flat, 2000, -100), true); assert.equal(missing(flat), ''); assert.equal(flat.windows.length, 0, 'a door and a window do not share one place');
@@ -102,4 +102,10 @@ test('the floor beyond a doorway belongs to the room it leads to', () => {
   const flat = { rooms: [room('r1', 'main', [0, 0, 3000, 5000]), room('r2', 'living', [-4000, 3200, -100, 9000])], openings: [{ a: 'r1', b: 'r2', dir: 'x', at: 4400, from: 1000, to: 1900 }], windows: [] };
   flat.rooms[0].rects = [[0, 0, 3000, 4000], [1000, 4000, 3000, 5000]]; flat.rooms[1].rects.push([-100, 5100, 3000, 9000]);
   soundDoors(flat); assert.equal(flat.openings.length, 1); assert.equal(flat.rooms[0].area, 12.8); assert.ok(flat.rooms[1].rects.some((q) => q[1] === 4400 && q[3] === 5000));
+});
+
+test('the strokes of a slanted line are not letters, a letter beside them is', () => {
+  const W = 1000, H = 1000, g = new Uint8Array(W * H).fill(255), dot = (x, y) => { g[y * W + x] = g[y * W + x + 1] = 0; };
+  for (let x = 100; x < 400; x++) { const y = 200 + Math.round((x - 100) * 0.5); if (x % 12 > 1) dot(x, y); } for (let y = 500; y < 512; y++) dot(500, y);
+  const out = lettersOnly(g, W, H), left = (x0, y0, x1, y1) => { let n = 0; for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) if (out[y * W + x] < 165) n++; return n; }; assert.equal(left(120, 180, 380, 360), 0); assert.ok(left(495, 495, 510, 515) > 10);
 });

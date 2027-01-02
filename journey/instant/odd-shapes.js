@@ -72,7 +72,19 @@ function slants(sheet, W, H, flat) {
   return found;
 }
 
-/** Floor inside the outer walls that no room covers: { box, at } in mm, at being a point on that floor. It has lines nearly all round, and walls or rooms for more than half. Where
+/** The largest upright rectangles on the floor of a missed room, three at most, each joined to the ones before: in mm. */
+function blocks(free, c, W, H, mm) {
+  const step = Math.max(1, Math.round(40 / mm)), pad = Math.ceil(700 / mm), x0 = Math.max(0, c.x0 - pad), y0 = Math.max(0, c.y0 - pad), cols = Math.floor((Math.min(W - 1, c.x1 + pad) - x0) / step), rows = Math.floor((Math.min(H - 1, c.y1 + pad) - y0) / step), on = new Uint8Array(cols * rows), got = [];
+  for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) on[j * cols + i] = free(x0 + i * step, y0 + j * step) ? 1 : 0;
+  while (got.length < 3) {
+    let best = null, size = 0; const tall = new Int32Array(cols), joins = (q) => !got.length || got.some((g) => Math.min(g[2], q[2]) - Math.max(g[0], q[0]) >= 0 && Math.min(g[3], q[3]) - Math.max(g[1], q[1]) >= 0 && Math.max(Math.min(g[2], q[2]) - Math.max(g[0], q[0]), Math.min(g[3], q[3]) - Math.max(g[1], q[1])) * step * mm > 600);
+    for (let j = 0; j < rows; j++) { for (let i = 0; i < cols; i++) tall[i] = on[j * cols + i] ? tall[i] + 1 : 0; for (let i = 0; i < cols; i++) { let low = tall[i]; for (let k = i; k >= 0 && low; k--) { low = Math.min(low, tall[k]); const w = i - k + 1; if (w * low > size && Math.min(w, low) * step * mm >= 600) { const q = [k, j - low + 1, i + 1, j + 1]; if (joins(q)) { best = q; size = w * low; } } } } }
+    if (!best || size * (step * mm) ** 2 < 0.6e6) break; got.push(best); for (let j = best[1]; j < best[3]; j++) on.fill(0, j * cols + best[0], j * cols + best[2]);
+  }
+  return got.map((q) => [x0 + q[0] * step, y0 + q[1] * step, x0 + q[2] * step, y0 + q[3] * step].map((v) => Math.round(v * mm)));
+}
+
+/** Floor inside the outer walls that no room covers: { box, at, rects } in mm, at being a point on that floor and rects its shape. It has lines nearly all round, and walls or rooms for more than half. Where
  *  floors are coloured, white is a pipe shaft, a ledge or furniture. */
 function bare({ out, ink }, rgba, W, H, flat, near) {
   const mm = flat.mmPerPx, room = new Uint8Array(W * H), dark = new Uint8Array(W * H), DEEP = 320, list = [];
@@ -85,7 +97,7 @@ function bare({ out, ink }, rgba, W, H, flat, near) {
   for (const c of parts.slice(1)) {
     const k = DEEP / mm, box = [(c.x0 - k) * mm, (c.y0 - k) * mm, (c.x1 + k) * mm, (c.y1 + k) * mm]; if ((box[2] - box[0]) * (box[3] - box[1]) < 1.2e6 || !near(box) || ((box[2] - box[0]) * (box[3] - box[1]) < 3e6 && swings.some(([x, y]) => reach(box, x, y) === 0))) continue;
     let all = 0, shut = 0, solid = 0, at = null, off = 1e9; for (let y = c.y0; y <= c.y1; y++) for (let x = c.x0; x <= c.x1; x++) if (lab[y * W + x] === c.id) { const aside = Math.hypot(x - (c.x0 + c.x1) / 2, y - (c.y0 + c.y1) / 2); if (aside < off) { off = aside; at = [x * mm, y * mm].map(Math.round); } for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { if (lab[(y + dy) * W + x + dx] === c.id) continue; all++; let line = 0; for (let n = 1; n <= far; n++) { const X = x + dx * n, Y = y + dy * n; if (X < 0 || Y < 0 || X >= W || Y >= H) break; const p = Y * W + X; if (wall[p] || room[p]) { solid++; line = 1; break; } line |= dark[p]; } shut += line; } }
-    if (shut > all * 0.68 && solid > all * 0.5 && !(tinted && tint(box) < 0.5)) list.push({ box: box.map(Math.round), at });
+    if (shut > all * 0.68 && solid > all * 0.5 && !(tinted && tint(box) < 0.5)) list.push({ box: box.map(Math.round), at, rects: blocks((x, y) => !stop[y * W + x], c, W, H, mm) });
   }
   return list;
 }
@@ -101,7 +113,7 @@ function joined(list) {
   return got;
 }
 
-/** What to ask about: bent, slanted or round outer walls as { box, line }, and unread, floor inside the outer walls that no room covers, as { box, at }. All in mm.
+/** What to ask about: bent, slanted or round outer walls as { box, line }, and unread, floor inside the outer walls that no room covers, as { box, at, rects }. All in mm.
  *  words: what is printed, { t, x, y } in pixels; an air-con ledge is not floor. */
 export function oddShapes(rgba, W, H, flat, words = []) {
   const near = (b) => flat.rooms.some((r) => r.rects.some((q) => Math.max(q[0] - b[2], b[0] - q[2], q[1] - b[3], b[1] - q[3]) < 500)), sheet = paper(rgba, W, H, flat), bent = slants(sheet, W, H, flat);
