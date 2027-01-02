@@ -26,9 +26,9 @@ function around(gray, W, H, r) {
 export function lettersOnly(gray, W, H) {
   const long = Math.max(W, H), ink = new Uint8Array(W * H), out = new Uint8Array(W * H).fill(255); const under = around(gray, W, H, Math.round(long * 0.008)), side = Math.max(2, Math.round(long * 0.0025)), thin = (i) => [1, W].some((d) => [d, -d].every((n) => gray[i + n * side] > gray[i] + 50));
   for (let i = 0; i < ink.length; i++) ink[i] = gray[i] < 105 || (gray[i] < 165 && (gray[i] < under(i) * 0.85 || thin(i))) ? 1 : 0;   // a dark timber floor is not ink, a pale thin line is
-  // a short straight stroke between two lines that run along it is the broken line of a window
+  // a short straight stroke between two lines that run along it and past it is the broken line of a window; the I of LIVING stands between letters as tall as itself
   const run = (x, y, dx, dy, n) => { for (let k = 0; k < n; k++) if (!ink[(y + k * dy) * W + x + k * dx]) return false; return true; }, deep = Math.round(long * 0.011);
-  const pane = (c, w, h) => { const flat = w > h, [n, thin] = flat ? [w, h] : [h, w]; if (thin > long * 0.003 || n < thin * 3 || n < long * 0.006) return false; const beside = (side) => { for (let k = 2; k <= deep; k++) { const x = flat ? c.x0 : side < 0 ? c.x0 - k : c.x1 + k, y = flat ? (side < 0 ? c.y0 - k : c.y1 + k) : c.y0; if (x >= 0 && y >= 0 && x < W && y < H && run(x, y, flat ? 1 : 0, flat ? 0 : 1, n)) return true; } return false; }; return beside(-1) && beside(1); };
+  const pane = (c, w, h) => { const flat = w > h, [n, thin] = flat ? [w, h] : [h, w]; if (thin > long * 0.003 || n < thin * 3 || n < long * 0.006) return false; const beside = (side) => { for (let k = 2; k <= deep; k++) { const x = flat ? c.x0 : side < 0 ? c.x0 - k : c.x1 + k, y = flat ? (side < 0 ? c.y0 - k : c.y1 + k) : c.y0; const more = Math.round(n * 0.4), [u, v] = flat ? [x - more, y] : [x, y - more]; if (u >= 0 && v >= 0 && u < W && v < H && run(u, v, flat ? 1 : 0, flat ? 0 : 1, n + more * 2)) return true; } return false; }; return beside(-1) && beside(1); };
   const { lab, list } = pieces(ink, W, H), sums = new Float64Array(list.length * 5); for (let i = 0; i < lab.length; i++) if (lab[i]) { const s = lab[i] * 5, x = i % W, y = (i / W) | 0; sums[s] += x; sums[s + 1] += y; sums[s + 2] += x * x; sums[s + 3] += y * y; sums[s + 4] += x * y; }
   /** A slanted line is drawn in steps and falls into short strokes: thin and straight, with more ink where it would run on, at both ends. */
   const slanted = (c, id, w, h) => {
@@ -37,6 +37,9 @@ export function lettersOnly(gray, W, H) {
   };
   const keep = list.map((c, id) => { if (!c) return false; const w = c.x1 - c.x0 + 1, h = c.y1 - c.y0 + 1; if (pane(c, w, h) || slanted(c, id, w, h)) return false; const word = h > long * 0.007 && h < long * 0.022 && w < long * 0.16 && c.n > w * h * 0.16;   // letters that ran together
     return Math.max(w, h) >= Math.max(5, long * 0.0038) && (word || Math.max(w, h) <= long * 0.03) && !(Math.min(w, h) > long * 0.0035 && c.n > w * h * 0.75); });
+  // a fat I is as solid as the end of a wall, but stands beside a letter of its own height
+  const high = (c) => c.y1 - c.y0 + 1, bars = list.map((c, id) => (c && !keep[id] && high(c) > long * 0.007 && high(c) < long * 0.03 && high(c) > (c.x1 - c.x0 + 1) * 2 ? id : 0)).filter(Boolean);
+  for (const id of bars) { const c = list[id], h = high(c); if (list.some((o, n) => o && keep[n] && Math.abs(o.y0 - c.y0) < h * 0.15 && Math.abs(o.y1 - c.y1) < h * 0.15 && Math.max(o.x0 - c.x1, c.x0 - o.x1) < h * 0.6)) keep[id] = true; }
   for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) { const i = y * W + x; if (!keep[lab[i]]) continue; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const n = i + b * W + a; if (!lab[n] || keep[lab[n]]) out[n] = gray[n]; } }
   return out;
 }

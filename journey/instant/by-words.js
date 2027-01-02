@@ -373,3 +373,16 @@ export function readSheetWindows(flat, ink, grey, M, mm, leaves = []) {
     flat.windows.push(...(found.length || flat.way === 'names' ? found : before));
   }
 }
+
+/** Between living room, hallway and kitchen a gap in the wall can have no door at all. Where the plan draws no leaf with its swing and no panel across the gap, the way is open. */
+export function openWays(flat, sheet, W, H, M, mm) {
+  const kind = (id) => (flat.rooms.find((r) => r.id === id) || {}).kind, free = flat.openings.filter((o) => !o.path && [o.a, o.b].every((id) => ['living', 'hall', 'kitchen'].includes(kind(id))) && o.to - o.from > 700); if (!free.length) return;
+  const swings = clearSwings(findSwings(sheet, W, H, mm, [560, 1100]), sheet, W);
+  for (const o of free) {
+    const width = o.to - o.from, mid = (o.from + o.to) / 2, hung = swings.some((s) => s.horiz === (o.dir === 'x') && Math.abs((s.a - M) * mm - o.at) < 300 && Math.abs((s.t + (s.turn * s.r) / 2 - M) * mm - mid) < width / 2);
+    // the leaf alone, standing at one end of the gap: part of its swing can be gone with the letters
+    const at = (t, d) => { const [x, y] = o.dir === 'x' ? [t, o.at + d] : [o.at + d, t]; return sheet.drawn(x / mm + M, y / mm + M); }, leaf = [o.from, o.to].some((end) => [1, -1].some((side) => { for (let t = end - 130; t <= end + 130; t += mm) { let n = 0; for (let k = 0.2; k < 0.9; k += 0.05) if (at(t, side * width * k)) n++; if (n > 12 && !at(t, side * width * 1.25) && !at(t, side * width * 1.35)) return true; } return false; }));
+    let line = 0, all = 0; for (let t = o.from + width * 0.12; t < o.to - width * 0.12; t += 40) { all++; for (let d = -160; d <= 160; d += mm) { const [x, y] = o.dir === 'x' ? [t, o.at + d] : [o.at + d, t]; if (sheet.drawn(x / mm + M, y / mm + M) || sheet.ink(x / mm + M, y / mm + M)) { line++; break; } } }
+    if (o.wide ? line > all * 0.8 : !hung && !leaf && line < all * 0.35) o.wide = !o.wide;   // a side taken as open can have a sliding door drawn along it
+  }
+}

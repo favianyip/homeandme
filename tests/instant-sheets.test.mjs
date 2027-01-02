@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import vm from 'node:vm';
 
 import { printedArea } from '../journey/instant/area.js';
-import { printedRooms, soundDoors, splitNamedRooms } from '../journey/instant/by-words.js';
+import { openWays, printedRooms, soundDoors, splitNamedRooms } from '../journey/instant/by-words.js';
 import { addRoom, linkRooms, missing, setMainDoor } from '../journey/instant/edit.js';
 import { doubtNames, oneOfEach, takeNames } from '../journey/instant/doubts.js';
 import { growRoom } from '../journey/instant/grow.js';
@@ -187,4 +187,16 @@ test('what a door leaves of a name still counts: BEDROOM, HOUSEHOLD, BATH/WC', (
 test('a second yard or kitchen without a name of its own is a bathroom or a passage', () => {
   const flat = { rooms: [room('a', 'yard', [0, 0, 2000, 2000]), room('b', 'yard', [0, 3000, 2000, 5000]), room('c', 'kitchen', [3000, 0, 6000, 3000]), room('d', 'kitchen', [3000, 3000, 5000, 5000])] };
   oneOfEach(flat, [{ kind: 'yard', x: 900, y: 900 }, { kind: 'kitchen', x: 4000, y: 900 }]); assert.deepEqual(flat.rooms.map((r) => r.kind), ['yard', 'bath', 'kitchen', 'hall']);
+});
+
+test('a fat I between letters is a letter, and the same bar alone is the end of a wall', () => {
+  const W = 1000, H = 800, g = new Uint8Array(W * H).fill(255), box = (x0, y0, x1, y1) => { for (let y = y0; y < y1; y++) g.fill(0, y * W + x0, y * W + x1); };
+  box(300, 300, 304, 316); box(300, 312, 310, 316); box(314, 300, 318, 316); box(600, 300, 604, 316);   // L, I, and a bar of its own
+  const out = lettersOnly(g, W, H); assert.equal(out[308 * W + 316], 0); assert.equal(out[308 * W + 602], 255);
+});
+
+test('a gap without a door or a panel is an open way, and a sliding door along an open side is a door', () => {
+  const W = 400, H = 400, blank = () => ({ line: new Uint8Array(W * H), slim: new Uint8Array(W * H), any: new Uint8Array(W * H) }), sheetOf = (panel) => { const s = blank(); if (panel) for (let x = 150; x < 250; x++) s.line[200 * W + x] = s.slim[200 * W + x] = s.any[200 * W + x] = 1; const at = (m) => (x, y) => m[Math.round(y) * W + Math.round(x)] === 1; return { ...s, drawn: at(s.line), ink: at(s.any) }; };
+  const flat = (wide) => ({ rooms: [room('k', 'kitchen', [0, 0, 4000, 2000]), room('l', 'living', [0, 2000, 4000, 4000])], openings: [{ a: 'k', b: 'l', dir: 'x', at: 2000, from: 1500, to: 2500, wide }] }), read = (panel, wide) => { const f = flat(wide); openWays(f, sheetOf(panel), W, H, 0, 10); return f.openings[0].wide; };
+  assert.equal(read(false), true); assert.ok(!read(true)); assert.equal(read(true, true), false); assert.equal(read(false, true), true);
 });
