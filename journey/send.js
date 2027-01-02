@@ -87,10 +87,10 @@ window.HNM_SEND = (function () {
     function named(ids) { return rooms.rooms.filter(function (r) { return ids.indexOf(r.id) !== -1; }).map(function (r) { return NAMES[r.kind] || r.kind; }).join(', ') || 'flat'; }
     for (k in rooms) if (['straight', 'joined', 'whole'].indexOf(k) === -1) sent[k] = rooms[k];
     var bends = rooms.rooms.filter(function (r) { return r.bends && r.bends.length; }).map(function (r) { return r.id; }), straight = (rooms.straight || []).map(function (w) { return w.room; }), designer = rooms.format !== 'hnm-flat-v1' || straight.length > 0;
-    var words = (bends.length ? ' The customer confirmed a slanted or round wall in: ' + named(bends) + '.' : '') +
-      (straight.length ? ' The plan has a slanted or round wall that the customer chose to see straight in: ' + named(straight) + '.' : '') +
-      (designer ? ' The confirmed rooms could not travel with this request: read them from the plan.' : '') +
-      (rooms.joined ? ' The customer says the separate pieces of the drawing are one flat.' : '') + (rooms.whole ? ' The customer says these rooms are the whole flat.' : '');
+    var words = (bends.length ? ' Slanted or round wall, customer confirmed: ' + named(bends) + '.' : '') +
+      (straight.length ? ' Slanted or round wall, customer chose straight: ' + named(straight) + '.' : '') +
+      (designer ? ' No rooms in this request: read them from the plan.' : '') +
+      (rooms.joined ? ' Customer says the separate pieces of the drawing are one flat.' : '') + (rooms.whole ? ' Customer says these rooms are the whole flat.' : '');
     return { rooms: designer ? null : sent, designer: designer, words: words };
   }
 
@@ -124,8 +124,9 @@ window.HNM_SEND = (function () {
         styles: [d.styleId || d.styleName].concat(d.themeNo >= 1 && d.themeNo <= 4 ? ['theme:' + d.themeNo] : [])
           .concat(unitToken(d.planUnit) ? ['unit:' + unitToken(d.planUnit)] : []),
         theme: d.themeNo,
-        notes: 'Design: ' + d.styleName + '. Theme ' + d.themeNo + ': ' + d.themeName + '. Sent from the website journey; a person reviews it first.' +
-          (d.noPlan ? ' Floor plan upload is closed on the website for now, so no plan comes with this request.' : '') + flat.words,
+        // what the customer said comes first: the team's short message keeps only the first 200 characters
+        notes: (flat.words + ' Design: ' + d.styleName + '. Theme ' + d.themeNo + ': ' + d.themeName + '. Sent from the website journey; a person reviews it first.' +
+          (d.noPlan ? ' Floor plan upload is closed on the website for now, so no plan comes with this request.' : '')).trim(),
         consent: true,
         consentVersion: CONSENT_VERSION,
         planFilename: d.planName || '',

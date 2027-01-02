@@ -175,9 +175,10 @@ test('what is sent: the checks on the floor plan step and the enquiry itself', a
   assert.equal(JSON.parse(sent[4].body).rooms, undefined);
   // the enquiry service loses every room of a request with a slanted wall, a wall shown straight or a word it does not know: the team is told in words instead
   const lead5 = async (more) => { await S.send({ name: 'A', wa: '91234567', styleId: 'muji', styleName: 'Muji', themeNo: 3, themeName: 'Dining room', rooms: { ...rooms, ...more } }, file); return JSON.parse(sent.at(-1).body); };
-  const drawn = await lead5({ format: 'hnm-flat-v2', rooms: [{ ...rooms.rooms[0], bends: [{ wall: [[0, 900], [900, 0]], back: [[0, 0]] }] }] }); assert.equal(drawn.rooms, undefined); assert.match(drawn.notes, /confirmed a slanted or round wall in: living room\..*read them from the plan/);
-  const straight = await lead5({ straight: [{ room: 'r1', box: [0, 0, 9, 9], line: [[0, 9], [9, 0]] }] }); assert.equal(straight.rooms, undefined); assert.match(straight.notes, /chose to see straight in: living room/);
+  const drawn = await lead5({ format: 'hnm-flat-v2', rooms: [{ ...rooms.rooms[0], bends: [{ wall: [[0, 900], [900, 0]], back: [[0, 0]] }] }] }); assert.equal(drawn.rooms, undefined); assert.match(drawn.notes, /^Slanted or round wall, customer confirmed: living room\. No rooms in this request: read them from the plan/);
+  const straight = await lead5({ straight: [{ room: 'r1', box: [0, 0, 9, 9], line: [[0, 9], [9, 0]] }] }); assert.equal(straight.rooms, undefined); assert.match(straight.notes, /customer chose straight: living room/);
   const said = await lead5({ joined: true, whole: true }); assert.deepEqual(said.rooms, rooms); assert.match(said.notes, /pieces of the drawing are one flat\..*these rooms are the whole flat/);
+  const most = await lead5({ joined: true, straight: [{ room: rooms.rooms[0].id }] }); assert.ok(most.notes.indexOf('are one flat.') > 0 && most.notes.indexOf('are one flat.') + 13 <= 200, 'the short message to the team keeps 200 characters: ' + most.notes);
   for (const no of [{}, { joined: false, whole: false }, { joined: false, whole: true }]) { const quiet = await lead5(no); assert.deepEqual(quiet.rooms, rooms); assert.doesNotMatch(quiet.notes, /are one flat/); assert.equal(/are the whole flat/.test(quiet.notes), no.whole === true, 'only what the customer said is told'); }
   // the service being down never throws: the page gets ok:false and offers WhatsApp
   sandbox.fetch = async () => { throw new Error('down'); };
