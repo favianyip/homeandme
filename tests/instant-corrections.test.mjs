@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { cutOff, doubtNames, doubts, guessed, question, settle } from '../journey/instant/doubts.js';
-import { addDoor, addWindow, boxRoom, cutRoom, joinRooms, needed, setMainDoor, setWide } from '../journey/instant/edit.js';
+import { addDoor, addWindow, boxRoom, cutRoom, joinRooms, linkRooms, needed, setMainDoor, setWide } from '../journey/instant/edit.js';
 import { buildWalls } from '../journey/instant/layout.js';
 import { confirmed } from '../journey/instant/confirmed.js';
 
@@ -91,4 +91,10 @@ test('floor without a room and a slanted wall are asked about, never passed over
   const f = flat(); f.unread = [[8200, 0, 9800, 3000]]; f.bent = [[7000, 7000, 8000, 8000]]; const open = () => doubts(f).filter((d) => ['unread', 'bent'].includes(d.what));
   assert.deepEqual(open().map((d) => d.what), ['bent', 'unread']); assert.ok(open().every((d) => question(f, d).team)); assert.match(question(f, open()[0]).text, /slanted or round/); assert.equal(question(f, open()[0]).no, undefined);
   settle(f, open()[0]); assert.deepEqual(open().map((d) => d.what), ['unread']); f.rooms.push(room('r9', 'store', f.unread[0])); assert.equal(open().length, 0); f.rooms.pop(); settle(f, open()[0]); assert.equal(open().length, 0);
+});
+
+test('a passage as wide as its way into the living room stays open: no wall above it and no door', () => {
+  const f = { sqm: 40, mmPerPx: 10, rooms: [room('r1', 'living', [4100, 0, 8000, 6000]), room('r2', 'hall', [0, 0, 4000, 1200]), room('r3', 'main', [0, 1300, 4000, 6000])], openings: [{ a: 'out', b: 'r1', dir: 'x', at: 6050, from: 5000, to: 5950 }, { a: 'r2', b: 'r1', dir: 'y', at: 4050, from: 10, to: 1190 }, { a: 'r2', b: 'r3', dir: 'x', at: 1250, from: 1000, to: 1850 }], windows: [] };
+  assert.ok(wallAt(f, 4050, 600, 2400)); linkRooms(f); assert.ok(!wallAt(f, 4050, 600, 2400)); assert.equal(f.openings[2].wide, undefined);
+  setWide(f, f.openings[1], false); linkRooms(f); assert.equal(f.openings[1].wide, false, 'a door the customer asked for stays'); assert.ok(wallAt(f, 4050, 600, 2400));
 });

@@ -122,9 +122,20 @@ export function needed(flat, door) {
   const met = new Set([door.a]); for (let n = 0; n < met.size;) { n = met.size; for (const o of flat.openings) if (o !== door && !OUT(o) && met.has(o.a) !== met.has(o.b)) { met.add(o.a); met.add(o.b); } } return !met.has(door.b);
 }
 
+/** A way between living room, hallway and kitchen that is as wide as the whole side they share has no wall left for a door to hang on: it is open.
+ *  What the customer said about it (wide: true or false) stays. */
+const OPEN = ['living', 'hall', 'kitchen'];
+function openSides(flat) {
+  for (const o of flat.openings) {
+    if (OUT(o) || o.wide !== undefined || o.to - o.from < 1000) continue; const [a, b] = [o.a, o.b].map((id) => flat.rooms.find((r) => r.id === id)); if (!a || !b || ![a, b].every((r) => OPEN.includes(r.kind))) continue;
+    const i = o.dir === 'x' ? 0 : 1, side = between(a, b).find((q) => o.at > q[1 - i] - 60 && o.at < q[3 - i] + 60 && o.from < q[i + 2] && o.to > q[i]); if (side && o.to - o.from > (side[i + 2] - side[i]) * 0.93) setWide(flat, o, true);
+  }
+}
+
 /** Every room needs a way in. A room without one gets a door to the neighbour it most likely belongs to, marked unsure: the customer is asked. */
 const WAY = { bath: ['main', 'hall', 'kitchen', 'living', 'yard', 'bedroom'], yard: ['kitchen', 'living', 'hall'], kitchen: ['living', 'hall'], balcony: ['living', 'main'] }, MOSTLY = ['hall', 'living', 'kitchen', 'main', 'bedroom', 'yard'];
 export function linkRooms(flat) {
+  openSides(flat);
   for (let n = 0; n < flat.rooms.length; n++) {
     const door = flat.openings.find(OUT), met = new Set([door ? other(door, 'out') : (flat.rooms.find((r) => r.kind === 'living') || flat.rooms[0]).id]); for (let size = 0; size < met.size;) { size = met.size; for (const o of flat.openings) if (!OUT(o) && met.has(o.a) !== met.has(o.b)) { met.add(o.a); met.add(o.b); } }
     let best = null; for (const r of flat.rooms) if (!met.has(r.id)) for (const q of flat.rooms) if (met.has(q.id)) for (const b of between(r, q)) {

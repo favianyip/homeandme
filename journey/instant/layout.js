@@ -62,7 +62,7 @@ export function buildWalls(flat) {
     const p = j * nx + i; if (cell[p] === 1 || out[p]) continue;
     const box = [X[i], Y[j], X[i + 1], Y[j + 1]], x = (box[0] + box[2]) / 2, y = (box[1] + box[3]) / 2;
     const cut = cuts.find((c) => inRects([c.box], x, y));
-    if (!cut) spans.full.push(box); else if (cut.kind === 'door') spans.over.push(box); else spans.win.push([box, cut]);
+    if (!cut) spans.full.push(box); else if (cut.kind === 'window') spans.win.push([box, cut]); else if (!cut.o.wide) spans.over.push(box);   // an open side has no wall above it either
   }
   const boxes = heads.map((q) => [...q, DOOR, CEILING, 'over']);
   for (const q of join(spans.full)) boxes.push([...q, 0, CEILING, 'wall']);
