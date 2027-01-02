@@ -37,8 +37,13 @@ export function joinRooms(flat, id, into) {
   flat.openings = flat.openings.filter((o) => !((o.a === id && o.b === into) || (o.b === id && o.a === into))); for (const o of flat.openings) { if (o.a === id) o.a = into; if (o.b === id) o.b = into; } for (const w of flat.windows) if (w.room === id) w.room = into; return flat;
 }
 
-/** Both halves of a divided room need an answer of their own: what was said about the whole no longer counts. The new one is first taken for a room the flat still lacks. */
-function divide(flat, room, parts, cut, kind) { const fresh = applySplit(flat, room, parts, cut); const lack = missing(flat); fresh.kind = lack && lack !== 'door' ? lack : kind; for (const k of ['said', 'sure', 'unsure', 'dark']) delete room[k]; return fresh; }
+/** Both halves of a divided room need an answer of their own: what was said about the whole no longer counts. The new one is first taken for a room the flat still lacks.
+ *  Where only one half leads to a bedroom, the kitchen was read together with the passage, and that half is the passage. */
+function divide(flat, room, parts, cut, kind) {
+  const fresh = applySplit(flat, room, parts, cut); const lack = missing(flat); fresh.kind = lack && lack !== 'door' ? lack : kind;
+  const leads = (r) => flat.openings.some((o) => flat.rooms.some((q) => ['main', 'bedroom'].includes(q.kind) && q !== fresh && ((o.a === r.id && o.b === q.id) || (o.b === r.id && o.a === q.id)))); if (room.kind === 'kitchen' && !(lack && lack !== 'door') && leads(room) !== leads(fresh)) { const [way, rest] = leads(room) ? [room, fresh] : [fresh, room]; way.kind = 'hall'; rest.kind = 'kitchen'; }
+  for (const k of ['said', 'sure', 'unsure', 'dark']) delete room[k]; return fresh;
+}
 
 /** Divide a room along a line drawn by hand, from p to q. Returns the new room, or null when the line does not cut it. */
 export function cutRoom(flat, p, q) {
@@ -64,7 +69,7 @@ export function boxRoom(flat, p, q) {
 /** Give the plan its true size again when the customer corrects the floor area. */
 export function resize(flat, sqm) {
   const k = Math.sqrt(sqm / flat.sqm), n = (v) => Math.round(v * k); for (const r of flat.rooms) { r.rects = r.rects.map((q) => q.map(n)); r.area = +(r.area * k * k).toFixed(2); } for (const o of [...flat.openings, ...flat.windows]) { o.at = n(o.at); o.from = n(o.from); o.to = n(o.to); delete o.gap; if (o.side) o.side = o.side.map(n); }
-  for (const m of flat.lost || []) { m.x = n(m.x); m.y = n(m.y); } flat.mmPerPx *= k; flat.sqm = sqm; return flat;
+  for (const m of flat.lost || []) { m.x = n(m.x); m.y = n(m.y); } for (const k of ['unread', 'bent']) if (flat[k]) flat[k] = flat[k].map((q) => q.map(n)); flat.mmPerPx *= k; flat.sqm = sqm; return flat;
 }
 
 const inside = (r, x, y) => r.rects.some((q) => x > q[0] && x < q[2] && y > q[1] && y < q[3]), OUT = (o) => o.a === 'out' || o.b === 'out';

@@ -19,11 +19,13 @@ function bedrooms(flat) {
  *  flat has were not found. span: width and height of the picture in mm. */
 export function cutOff(flat, span) { return [['living'], ['kitchen'], ['bath'], BEDS].filter((l) => !flat.rooms.some((r) => l.includes(r.kind))).length > 1 || flat.rooms.some((r) => edgesOf(r.rects).some((e) => e.to - e.from > 900 && Math.min(e.at, span[e.dir === 'x' ? 1 : 0] - e.at) < 60)); }
 
-/** Every open question, rooms first: { what: 'beds' | 'lost' | 'room' | 'dark' | 'door' | 'window', why, room } or { ..., at: place in its list }. */
+/** Every open question, rooms first: { what: 'bent' | 'beds' | 'lost' | 'unread' | 'room' | 'dark' | 'door' | 'window', why, room } or { ..., at: place in its list }. */
 export function doubts(flat) {
   const kind = (id) => (flat.rooms.find((r) => r.id === id) || {}).kind, list = [], next = (r) => flat.openings.filter((o) => o.a === r.id || o.b === r.id).map((o) => kind(o.a === r.id ? o.b : o.a));
+  (flat.bent || []).forEach((q, at) => list.push({ what: 'bent', at }));   // rooms are made of straight pieces: a slanted or round wall cannot be shown
   if (bedrooms(flat)) list.push({ what: 'beds' });
   (flat.lost || []).forEach((m, at) => { if (!flat.rooms.some((r) => inside(r, m.x, m.y))) list.push({ what: 'lost', at }); });
+  (flat.unread || []).forEach((q, at) => { if (!flat.rooms.some((r) => inside(r, (q[0] + q[2]) / 2, (q[1] + q[3]) / 2))) list.push({ what: 'unread', at }); });
   for (const r of flat.rooms) {
     if (r.sure) continue; const ways = next(r);
     if (r.unsure) list.push({ what: 'room', why: r.unsure, room: r.id });
@@ -36,7 +38,7 @@ export function doubts(flat) {
 
 /** The customer says it is as shown. */
 export function settle(flat, d) {
-  if (d.what === 'beds') flat.beds = bedrooms(flat)?.found; else if (d.what === 'lost') flat.lost.splice(d.at, 1);
+  if (d.what === 'beds') flat.beds = bedrooms(flat)?.found; else if (['lost', 'unread', 'bent'].includes(d.what)) flat[d.what].splice(d.at, 1);
   else if (d.what === 'door') delete flat.openings[d.at].unsure; else if (d.what === 'window') delete flat.windows[d.at].unsure; else { const r = flat.rooms.find((q) => q.id === d.room); if (d.what === 'dark') r.dark = true; else { r.sure = true; delete r.unsure; } }
 }
 
@@ -48,6 +50,8 @@ export function question(flat, d) {
   const name = (id) => (id === 'out' ? 'outside' : 'the ' + KINDS[(flat.rooms.find((r) => r.id === id) || {}).kind || 'living'].toLowerCase());
   if (d.what === 'beds') { const { found, usual } = bedrooms(flat), n = (c) => `${c || 'no'} bedroom${c === 1 ? '' : 's'}`; return { text: `A ${flat.size} flat usually has ${n(usual)}. We found ${n(found)}. Is that right?`, yes: `Yes, ${n(found)}`, no: 'No, correct it', team: true }; }
   if (d.what === 'lost') return { text: `Your plan names a ${KINDS[flat.lost[d.at].kind].toLowerCase()} at the circle, but we found no room there. Is it part of your flat?`, yes: 'No, it is not', no: 'Yes, add it', team: true };
+  if (d.what === 'unread') return { text: 'We could not read the part of your plan in the dashed box. Is it floor inside your flat?', yes: 'No, it is not', no: 'Yes, add it as a room', team: true };
+  if (d.what === 'bent') return { text: 'A wall in the dashed box is slanted or round. Our 3D can only show it straight, so the room will look different there. Our designer can draw it as it is.', yes: 'Show it straight', team: true };
   if (d.what === 'dark') return { text: `We found no window in ${name(d.room)}. Does it have one?`, yes: 'It has no window', no: 'Mark its window' };
   if (d.what === 'window') return { text: `Is there a window in ${name(d.room)}, at the dashed line?`, yes: 'Yes, there is', no: 'No, take it away', move: true };
   if (d.what === 'door') { const o = flat.openings[d.at]; return o.a === 'out' || o.b === 'out' ? { text: 'Is this your main door, at the dashed line?', yes: 'Yes, it is', no: 'No, I will mark it' } : { text: `Is there a door or opening between ${name(o.a)} and ${name(o.b)}, at the dashed line?`, yes: 'Yes, there is', no: 'No, take it away', move: true }; }

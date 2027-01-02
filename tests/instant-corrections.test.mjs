@@ -82,3 +82,13 @@ test('a room the customer calls two rooms in one stops the way on until it is di
   const f = flat(), r = f.rooms[0]; r.said = true; r.unsure = 'split'; const d = doubts(f).find((q) => q.why === 'split'); assert.equal(d.room, r.id); assert.match(question(f, d).text, /two rooms in one/); assert.ok(question(f, d).team);
   const fresh = boxRoom(f, [5003, 5508], [7900, 7950]); assert.ok(!doubts(f).some((q) => q.why === 'split')); assert.ok(guessed(f).includes(r) && guessed(f).includes(fresh));
 });
+
+test('a kitchen read together with the passage to the bedrooms is divided into a kitchen and a hallway, whichever half is larger', () => {
+  for (const wall of [2000, 3000]) { const f = flat(); f.rooms[2].kind = 'bedroom'; f.openings[2] = { a: 'r2', b: 'r3', dir: 'y', at: 3050, from: 200, to: 1000 }; assert.ok(cutRoom(f, [200, wall - 400], [2800, wall - 400])); const at = (y) => f.rooms.find((r) => r.rects.some((q) => q[0] === 0 && q[1] < y && q[3] > y)).kind; assert.deepEqual([at(100), at(3900)], ['hall', 'kitchen']); }
+});
+
+test('floor without a room and a slanted wall are asked about, never passed over', () => {
+  const f = flat(); f.unread = [[8200, 0, 9800, 3000]]; f.bent = [[7000, 7000, 8000, 8000]]; const open = () => doubts(f).filter((d) => ['unread', 'bent'].includes(d.what));
+  assert.deepEqual(open().map((d) => d.what), ['bent', 'unread']); assert.ok(open().every((d) => question(f, d).team)); assert.match(question(f, open()[0]).text, /slanted or round/); assert.equal(question(f, open()[0]).no, undefined);
+  settle(f, open()[0]); assert.deepEqual(open().map((d) => d.what), ['unread']); f.rooms.push(room('r9', 'store', f.unread[0])); assert.equal(open().length, 0); f.rooms.pop(); settle(f, open()[0]); assert.equal(open().length, 0);
+});
