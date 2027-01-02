@@ -2,6 +2,7 @@
 // answer. What was missed without a trace cannot be listed here: for that the page shows the counts and asks the customer to compare.
 // Pure functions on a flat in the "hnm-flat-v1" form.
 import { edgesOf, KINDS } from './read-plan.js';
+import { resize } from './edit.js';
 
 /** Bedrooms in an HDB flat, by the size the customer picked. A three-generation flat is sold with the larger sizes. */
 const USUAL = { '2-room': [1, 1], '3-room': [2, 2], '4-room': [3, 3], '5-room': [3, 4], Executive: [3, 4] };
@@ -28,10 +29,11 @@ const FEWEST = { '2-room': 3, '3-room': 4, '4-room': 5, '5-room': 5, Executive: 
  *  large, or too few rooms. Two homes have two kitchens, or leave many walls with no room beside them. */
 export const looksPart = (flat) => !flat.whole && (flat.walls > 450 || flat.strays > 0.2 || flat.cut || ['living', 'kitchen'].some((k) => flat.rooms.filter((r) => r.kind === k).length > 1) || flat.rooms.length < (FEWEST[flat.size] || 3) || flat.rooms.some((r) => r.area > (LARGEST[r.kind] || Infinity)));
 
-/** Every open question, rooms first: { what: 'part' | 'bent' | 'beds' | 'lost' | 'unread' | 'room' | 'dark' | 'door' | 'window', why, room } or { ..., at: place in its list }. */
+/** Every open question, rooms first: { what: 'part' | 'size' | 'bent' | 'beds' | 'lost' | 'unread' | 'room' | 'dark' | 'door' | 'window', why, room } or { ..., at: place in its list }. */
 export function doubts(flat) {
   const kind = (id) => (flat.rooms.find((r) => r.id === id) || {}).kind, list = [], next = (r) => flat.openings.filter((o) => o.a === r.id || o.b === r.id).map((o) => kind(o.a === r.id ? o.b : o.a));
   if (looksPart(flat)) list.push({ what: 'part' });
+  if (flat.printed) list.push({ what: 'size' });
   (flat.bent || []).forEach((q, at) => list.push({ what: 'bent', at }));   // rooms are made of straight pieces: a slanted or round wall cannot be shown
   if (bedrooms(flat)) list.push({ what: 'beds' });
   (flat.lost || []).forEach((m, at) => { if (!flat.rooms.some((r) => inside(r, m.x, m.y))) list.push({ what: 'lost', at }); });
@@ -46,19 +48,22 @@ export function doubts(flat) {
   return list;
 }
 
-/** The customer says it is as shown. A slanted or round wall that is shown straight stays on the list flat.straight. */
+/** The floor area when the sizes printed on the plan are right. */
+const bySizes = (flat) => Math.round(flat.sqm * flat.printed.f ** 2);
+/** The customer says it is as shown, or that the sizes printed on the plan are right. A slanted or round wall that is shown straight stays on the list flat.straight. */
 export function settle(flat, d) {
-  if (d.what === 'part') flat.whole = true; else if (d.what === 'beds') flat.beds = bedrooms(flat)?.found; else if (d.what === 'bent') (flat.straight ??= []).push(...flat.bent.splice(d.at, 1)); else if (['lost', 'unread'].includes(d.what)) flat[d.what].splice(d.at, 1);
+  if (d.what === 'size') { if (flat.printed.clash) delete flat.printed; else resize(flat, bySizes(flat)); } else if (d.what === 'part') flat.whole = true; else if (d.what === 'beds') flat.beds = bedrooms(flat)?.found; else if (d.what === 'bent') (flat.straight ??= []).push(...flat.bent.splice(d.at, 1)); else if (['lost', 'unread'].includes(d.what)) flat[d.what].splice(d.at, 1);
   else if (d.what === 'door') delete flat.openings[d.at].unsure; else if (d.what === 'window') delete flat.windows[d.at].unsure; else { const r = flat.rooms.find((q) => q.id === d.room); if (d.what === 'dark') r.dark = true; else { r.sure = true; delete r.unsure; } }
 }
 
 /** One room that is two: read so from the printed names, or said by the customer. Only dividing it, or saying it is one room after all, settles this. */
 export const merged = (r) => r.unsure === 'two' || r.unsure === 'split';
-const ROOMS = { two: 'Two room names are printed in this', unnamed: 'We found no name on your plan for this', other: 'Your plan seems to print another name in this', letters: 'There are letters we could not read in this', through: 'This' };
+const ROOMS = { two: 'Two room names are printed in this', unnamed: 'We found no name on your plan for this', other: 'Your plan seems to print another name in this', letters: 'There are letters we could not read in this', area: 'The printed size does not fit the walls we read for this', through: 'This' };
 /** The question in words: { text, yes, no, move }. no and move are left out where they make no sense. */
 export function question(flat, d) {
   const name = (id) => (id === 'out' ? 'outside' : 'the ' + KINDS[(flat.rooms.find((r) => r.id === id) || {}).kind || 'living'].toLowerCase());
   if (d.what === 'part') return { text: 'The rooms or walls we read have sizes that do not fit a whole flat. Do the coloured rooms cover all of your flat, and nothing else?', yes: 'Yes, all of it', no: 'No, choose again', team: true };
+  if (d.what === 'size') return flat.printed.clash ? { text: `The sizes printed on your plan do not agree with each other. Is your flat about ${flat.sqm} square metres?`, yes: 'Yes, it is', team: true } : { text: `By the sizes printed on your plan, your flat is about ${bySizes(flat)} square metres, not ${flat.sqm}. Shall we use the printed sizes?`, yes: 'Yes, use them', no: `No, keep ${flat.sqm}`, team: true };
   if (d.what === 'beds') { const { found, usual } = bedrooms(flat), n = (c) => `${c || 'no'} bedroom${c === 1 ? '' : 's'}`; return { text: `${/^[AEIOU]/.test(flat.size) ? 'An' : 'A'} ${flat.size} flat usually has ${n(usual)}. We found ${n(found)}. Is that right?`, yes: `Yes, ${n(found)}`, no: 'No, correct it', team: true }; }
   if (d.what === 'lost') return { text: `Your plan names a ${KINDS[flat.lost[d.at].kind].toLowerCase()} at the circle, but we found no room there. Is it part of your flat?`, yes: 'No, it is not', no: 'Yes, add it', team: true };
   if (d.what === 'unread') return { text: 'We could not read the part of your plan in the dashed box. Is it floor inside your flat?', yes: 'No, it is not', no: 'Yes, add it as a room', team: true };
