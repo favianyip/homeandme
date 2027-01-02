@@ -1,7 +1,7 @@
 // What the customer can put right on the Rooms page, and that the 3D flat and the request follow it.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { doubts, question, settle } from '../journey/instant/doubts.js';
+import { doubtNames, doubts, question, settle } from '../journey/instant/doubts.js';
 import { addDoor, addWindow, joinRooms, needed, setMainDoor, setWide } from '../journey/instant/edit.js';
 import { buildWalls } from '../journey/instant/layout.js';
 import { confirmed } from '../journey/instant/confirmed.js';
@@ -44,4 +44,16 @@ test('everything unsure is asked in words, and an answer ends the question', () 
 
 test('the request carries added openings and none of the page notes', () => {
   const f = flat(); addDoor(f, 7000, 4050); addWindow(f, -200, 2000); f.openings[0].unsure = true; const sent = confirmed(f); assert.equal(sent.openings.length, 5); assert.equal(sent.windows.length, 4 + 1 - 0); assert.ok(!JSON.stringify(sent).includes('unsure'));
+});
+
+test('the bedroom count is asked only when it differs from the usual one, and nothing is added for it', () => {
+  const beds = (f) => doubts(f).filter((d) => d.what === 'beds').length, f = flat(); assert.equal(beds(f), 0, 'no size picked, no count to compare'); f.size = '2-room'; assert.equal(beds(f), 0); f.size = '4-room'; assert.equal(beds(f), 1); assert.match(question(f, doubts(f)[0]).text, /usually has 3 bedrooms. We found 1 bedroom/);
+  const rooms = f.rooms.length; settle(f, doubts(f)[0]); assert.equal(beds(f), 0); assert.equal(f.rooms.length, rooms); f.rooms[1].kind = 'bedroom'; assert.equal(beds(f), 1, 'another count is asked again');
+  const g = flat(); g.size = '5-room'; for (const k of [4, 5, 6]) g.rooms.push(room('r' + k * 2, 'bedroom', [9000 * k, 0, 9000 * k + 3000, 3000])); assert.equal(beds(g), 0, 'a three-generation flat has four');
+});
+
+test('two bedrooms read as one are asked about, and so is a printed name without a room', () => {
+  const f = flat(), name = (kind, x, y) => ({ kind, x, y }); doubtNames(f, [name('living', 2000, 6000), name('living', 6000, 6000), name('kitchen', 1500, 2000), name('main', 4000, 500), name('bath', 7000, 2000)]); assert.ok(f.rooms.every((r) => !r.unsure)); assert.deepEqual(f.lost, []);
+  doubtNames(f, [name('living', 2000, 6000), name('kitchen', 1500, 2000), name('main', 4000, 500), name('main', 4000, 3000), name('bath', 7000, 2000), name('store', 9000, 2000)]); assert.equal(f.rooms[2].unsure, 'two'); assert.deepEqual(f.lost, [{ kind: 'store', x: 9000, y: 2000 }]);
+  const d = doubts(f).find((q) => q.what === 'lost'); assert.match(question(f, d).text, /names a store/); f.rooms.push(room('r9', 'store', [8200, 1000, 9800, 3000])); assert.ok(!doubts(f).some((q) => q.what === 'lost'));
 });

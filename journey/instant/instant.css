@@ -25,6 +25,7 @@
 .trace [data-gap]:focus-visible, .trace [data-gap][aria-pressed="true"] { stroke: color-mix(in oklab, var(--color-focus) 40%, transparent); }
 .trace.is-tap [data-gap], .trace.is-cut [data-gap] { pointer-events: none; }
 .trace .is-asked { stroke-width: 30px; stroke: color-mix(in oklab, #d9822b 45%, transparent); vector-effect: non-scaling-stroke; }
+.trace .is-lost { fill: none; stroke: #a8540a; stroke-width: 4px; stroke-dasharray: 10 6; vector-effect: non-scaling-stroke; pointer-events: none; }
 .trace [data-room].is-asked { stroke: #a8540a; stroke-width: 4px; stroke-dasharray: 10 6; }
 .trace text { font: 500 1px/1 var(--font-body); fill: var(--color-ink); text-anchor: middle; pointer-events: none; }
 .need { margin-top: var(--space-md); font-weight: 700; }

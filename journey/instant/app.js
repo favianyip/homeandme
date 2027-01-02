@@ -39,6 +39,7 @@ function ask(job, canvas, options) {
 /* ---------- 1. the file ---------- */
 const sendable = (file) => /\.pdf$/i.test(file.name) && file.size <= 10 * 1024 * 1024;   // what a request can carry
 const size = () => +(document.querySelector('[name=size]:checked') || {}).value || 0;
+const sizeName = () => (document.querySelector('[name=size]:checked')?.parentElement.textContent || '').trim();
 async function take(file) {
   if (!file) return; $('startErr').hidden = true; S.file = file; S.plan = file.name;
   if (!size()) { $('sizeErr').hidden = false; $('drop').querySelector('.dz-title').textContent = file.name; document.querySelector('[name=size]').focus(); return; }
@@ -92,7 +93,7 @@ async function read(b) {
   const k = 1000 / Math.max(box[2], box[3]), printed = await p.words().catch(() => []), sqm = printedArea(printed, b) || await pictured(p, b) || size(), words = printed.map((w) => ({ t: w.t, x: (w.x - box[0]) * k, y: (w.y - box[1]) * k })).filter((w) => w.x > 0 && w.y > 0 && w.x < box[2] * k && w.y < box[3] * k); let flat = null, got = null;
   try { got = named(words) > 2 ? { picture: await p.draw(box, 1400), sheet: await p.draw(box), words } : await legible(p, box); flat = await ask('read', got.sheet, { sqm, words: got.words }); } catch (e) { flat = null; }
   if (!flat || !flat.ok || flat.rooms.length < 2) { busy(''); await showPage(); $('pickLead').textContent = 'We could not read the rooms there. Drag a box close to the outer walls of your flat, or try a clearer copy of the plan.'; return; }
-  S.flat = linkRooms(flat); S.crop = box; S.picture = got.picture; S.ink = got.sheet; S.shot = got.picture.toDataURL('image/jpeg', 0.8); S.past = []; S.doorSure = false; busy(''); showRooms();
+  flat.size = sizeName(); S.flat = linkRooms(flat); S.crop = box; S.picture = got.picture; S.ink = got.sheet; S.shot = got.picture.toDataURL('image/jpeg', 0.8); S.past = []; S.doorSure = false; busy(''); showRooms();
 }
 function showRooms() {
   stage('rooms'); $('doorAsk').hidden = true; S.picked = null; const c = $('tracePic'), f = S.flat; $('sqm').value = f.sqm; $('repick').hidden = !S.pages.length; $('undo').hidden = !S.past.length; $('add').hidden = !S.ink; pickTool('');
@@ -106,6 +107,7 @@ function drawRooms() {
   for (const r of f.rooms) { const p = el('path', { d: outline(r.rects), fill: TINT[r.kind] || '#ccc', 'fill-rule': 'evenodd', 'stroke-width': u * 0.5, 'data-room': r.id, role: 'button', tabindex: 0, 'aria-pressed': String(r.id === S.chosen), 'aria-label': KINDS[r.kind] || 'Room', ...(asked && !asked.list && r.id === asked.room ? { class: 'is-asked' } : {}) }); p.addEventListener('click', () => choose(r.id)); p.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choose(r.id); } }); svg.append(p); }
   const line = (o, a) => el('line', { ...(o.dir === 'x' ? { x1: o.from, x2: o.to, y1: o.at, y2: o.at } : { y1: o.from, y2: o.to, x1: o.at, x2: o.at }), 'pointer-events': 'none', ...a });
   for (const list of ['openings', 'windows']) f[list].forEach((o, at) => { const main = o.a === 'out' || o.b === 'out'; if (o.unsure && asked && asked.list === list && asked.at === at) svg.append(line(o, { class: 'is-asked' })); svg.append(line(o, { stroke: o.unsure ? '#a8540a' : main ? '#a3261c' : list === 'windows' ? '#2f7fb5' : '#2f7d4a', 'stroke-width': u * (main ? 1.4 : 1), ...(o.unsure ? { 'stroke-dasharray': `${u * 1.6} ${u * 0.9}` } : {}), ...(main ? { 'data-door': '' } : {}) })); });
+  if (asked && asked.what === 'lost') { const m = f.lost[asked.at]; svg.append(el('circle', { cx: m.x, cy: m.y, r: u * 4, class: 'is-lost' })); }
   for (const r of f.rooms) { const q = r.rects.slice().sort((a, b) => (b[2] - b[0]) * (b[3] - b[1]) - (a[2] - a[0]) * (a[3] - a[1]))[0], wide = q[2] - q[0], name = (KINDS[r.kind] || 'Room').split(' '), long = Math.max(...name.map((n) => n.length)), size = Math.min(u * 3.1, wide / (long * 0.6)), x = (q[0] + q[2]) / 2, y = (q[1] + q[3]) / 2 - ((name.length - 1) * size) / 2 + size * 0.35; name.forEach((n, i) => { const t = el('text', { x, y: y + i * size * 1.05 }, n); t.style.fontSize = size + 'px'; svg.append(t); }); }
   const r = f.rooms.find((q) => q.id === S.chosen); $('fix').hidden = !r;
   // on top of the names, so that a finger finds them
@@ -120,7 +122,7 @@ const gapName = (list, o) => (list === 'windows' ? `Window in the ${roomName(o.r
 function openDoubt() { const d = doubts(S.flat)[0]; return d && { ...d, list: { door: 'openings', window: 'windows' }[d.what] }; }
 function askOpen() {
   const d = S.tool || S.chosen || S.picked ? null : openDoubt(); $('unsure').hidden = !d; if (!d) return; const q = question(S.flat, d), left = doubts(S.flat).length;
-  $('unsureText').textContent = `${q.text}${left > 1 ? ` (${left} things to check)` : ''}`; $('unsureYes').textContent = q.yes; $('unsureNo').textContent = q.no; $('unsureMove').hidden = !q.move;
+  $('unsureText').textContent = `${q.text}${left > 1 ? ` (${left} things to check)` : ''}`; $('unsureYes').textContent = q.yes; $('unsureNo').textContent = q.no; $('unsureMove').hidden = !q.move; $('unsureTeam').hidden = !(q.team && STEP);
 }
 const answer = (fn) => { const top = openDoubt(); if (top) fn(top); };
 function pickGap(list, at) { if (S.tool) return; S.chosen = null; S.picked = S.picked && S.picked.list === list && S.picked.at === at ? null : { list, at }; $('doorAsk').hidden = true; drawRooms(); }
@@ -231,8 +233,8 @@ $('repick').onclick = showPage; $('build').onclick = () => {
 $('doorYes').onclick = () => { S.doorSure = true; $('doorAsk').hidden = true; showDesign(); }; for (const [b, tool] of [['doorNo', 'door'], ['wayNo', 'way'], ['windowNo', 'window']]) $(b).onclick = () => { $('doorAsk').hidden = true; pickTool(tool); drawRooms(); $('trace').scrollIntoView({ block: 'center' }); }; $('nameNo').onclick = () => { $('doorAsk').hidden = true; $('trace').scrollIntoView({ block: 'center' }); }; $('back').onclick = () => { S.chosen = null; showRooms(); };
 for (const k of Object.keys(TOOLS)) $(k).onclick = () => { S.chosen = S.picked = null; $('doorAsk').hidden = true; pickTool(S.tool === k ? '' : k); drawRooms(); };
 $('unsureYes').onclick = () => answer((d) => change(() => settle(S.flat, d)));
-$('unsureNo').onclick = () => answer((d) => { if (d.list) dropGap(d.list, d.at); else if (d.what === 'dark') { pickTool('window'); drawRooms(); } else { const r = S.flat.rooms.find((q) => q.id === d.room); change(() => settle(S.flat, { what: 'room', room: r.id })); S.chosen = r.id; drawRooms(); $('kind').focus({ preventScroll: true }); } });
-$('unsureMove').onclick = () => answer((d) => moveGap(d.list, d.at));
+$('unsureNo').onclick = () => answer((d) => { if (d.list) dropGap(d.list, d.at); else if (d.what === 'dark') { pickTool('window'); drawRooms(); } else if (d.what === 'lost') { pickTool('add'); $('toolNote').textContent = 'Tap the middle of that room. If nothing is added there, our designer can read your plan.'; drawRooms(); } else if (d.what === 'beds') { $('unsure').hidden = true; $('toolNote').textContent = 'Tap a room to rename it. Two rooms read as one: Divide a room. A room without colour: Add a room.'; } else { const r = S.flat.rooms.find((q) => q.id === d.room); change(() => settle(S.flat, { what: 'room', room: r.id })); S.chosen = r.id; drawRooms(); $('kind').focus({ preventScroll: true }); } });
+$('unsureTeam').onclick = toTeam; $('unsureMove').onclick = () => answer((d) => moveGap(d.list, d.at));
 $('gapMove').onclick = () => moveGap(S.picked.list, S.picked.at); $('gapDrop').onclick = () => dropGap(S.picked.list, S.picked.at); $('gapDone').onclick = () => { const g = S.picked; S.picked = null; if (S.flat[g.list][g.at].unsure) change(() => { delete S.flat[g.list][g.at].unsure; }); else drawRooms(); };
 $('gapWide').onclick = () => { const g = S.picked; change(() => { const o = S.flat.openings[g.at]; setWide(S.flat, o, !o.wide); delete o.unsure; }); };
 $('undo').onclick = () => { S.flat = JSON.parse(S.past.pop()); S.chosen = null; $('sqm').value = S.flat.sqm; S.picked = null; $('undo').hidden = !S.past.length; drawRooms(); needs(); keep(); };
