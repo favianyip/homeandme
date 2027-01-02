@@ -30,21 +30,27 @@ export function uneven(rgba, W, H) {
   tones.sort((a, b) => a - b); const top = tones[Math.floor(tones.length * 0.97)]; return top < 238 ? 1 : tones.filter((t) => t < top - 14 && t > 90).length / tones.length;
 }
 
-/** Angle, in radians, of the long lines that run about level (or about upright) through the given spots. */
-function lean(spots, level, most, span) {
-  const score = (angle) => { const t = Math.tan(angle), bins = new Float64Array(span * 2); for (const [x, y] of spots) bins[Math.round((level ? y - x * t : x + y * t) + span / 2)]++; let s = 0; for (const n of bins) s += n * n; return s; };
-  const deg = Math.PI / 180; let best = 0, top = score(0) * 1.02;
+/** How sharply the lines stand out at this angle (radians): level ones, or upright ones. */
+function sharp(spots, level, span, angle) {
+  const t = Math.tan(angle), bins = new Float64Array(span * 2); for (const [x, y] of spots) bins[Math.round((level ? y - x * t : x + y * t) + span / 2)]++;
+  let s = 0; for (const n of bins) s += n * n; return s;
+}
+/** The angle, in radians, at which the lines are sharpest. `plain` stays unless another angle is clearly better: a few strokes or a grey pattern prove nothing. */
+function lean(score, most, plain, gain) {
+  const deg = Math.PI / 180; let best = plain, top = score(plain) * gain;
   for (const [step, reach] of [[0.5, most], [0.1, 0.5], [0.03, 0.1]]) { const mid = best; for (let d = -reach; d <= reach + 1e-9; d += step) { const a = mid + d * deg, s = score(a); if (s > top) { top = s; best = a; } } }
   return best;
 }
 
-/** The four corners on the picture that become the corners of a straight sheet, or null when it is straight already. */
-export function cornersOf(gray, W, H, most = 12) {
+/** The four corners on the picture that become the corners of a straight sheet, or null when it is straight already. own: how much
+ *  sharper the lines of one direction, or of one half, must be at an angle of their own. A photo is seen from a side; a scan, or a drawing made on a computer, is turned at most. */
+export function cornersOf(gray, W, H, own = 1.05, most = 12) {
   const k = 700 / Math.max(W, H), w = Math.round(W * k), h = Math.round(H * k), spots = [];
   // edges only: a large dark patch says nothing about direction
   for (let y = 2; y < h - 2; y++) for (let x = 2; x < w - 2; x++) { const at = (a, b) => gray[Math.min(H - 1, Math.round(b / k)) * W + Math.min(W - 1, Math.round(a / k))], v = at(x, y); if (v < 150 && (at(x - 2, y) > v + 50 || at(x + 2, y) > v + 50 || at(x, y - 2) > v + 50 || at(x, y + 2) > v + 50)) spots.push([x - w / 2, y - h / 2]); }
-  if (spots.length < 300) return null; const span = Math.ceil(Math.max(w, h) * 1.6), whole = [lean(spots, true, most, span), lean(spots, false, most, span)];
-  const half = (test, level, mid) => { const some = spots.filter(test); return some.length < spots.length * 0.25 ? mid : lean(some, level, most, span); };
+  if (spots.length < 300) return null; const span = Math.ceil(Math.max(w, h) * 1.6), one = lean((a) => sharp(spots, true, span, a) + sharp(spots, false, span, a), most, 0, 1.02);   // a sheet that was only turned
+  const whole = [true, false].map((level) => lean((a) => sharp(spots, level, span, a), most, one, own));
+  const half = (test, level, mid) => { const some = spots.filter(test); return some.length < spots.length * 0.25 ? mid : lean((a) => sharp(some, level, span, a), most, mid, own); };
   let top = half(([, y]) => y < 0, true, whole[0]), low = half(([, y]) => y >= 0, true, whole[0]), left = half(([x]) => x < 0, false, whole[1]), right = half(([x]) => x >= 0, false, whole[1]); const deg = 180 / Math.PI;
   // on a flat scan everything leans the same way; small differences are noise
   if (Math.abs(top - low) * deg < 0.5 && Math.abs(left - right) * deg < 0.5) { const turn = Math.abs(whole[0] - whole[1]) * deg < 0.4 ? (whole[0] + whole[1]) / 2 : null; top = low = turn ?? whole[0]; left = right = turn ?? whole[1]; }
@@ -80,6 +86,6 @@ export function wipeTable(rgba, W, H) {
 export function straighten(rgba, W, H) {
   let pic = !drawn(rgba) && uneven(rgba, W, H) > 0.12 ? flatten(rgba, W, H) : null; if (pic) wipeTable(pic, W, H); const now = pic || rgba, gray = new Uint8Array(W * H);
   for (let i = 0; i < gray.length; i++) gray[i] = (now[i * 4] * 77 + now[i * 4 + 1] * 151 + now[i * 4 + 2] * 28) >> 8;
-  const corners = cornersOf(gray, W, H); if (corners) pic = pull(now, W, H, corners);
+  const corners = cornersOf(gray, W, H, drawn(rgba) ? 1.12 : 1.05); if (corners) pic = pull(now, W, H, corners);
   return pic;
 }

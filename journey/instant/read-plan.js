@@ -136,7 +136,38 @@ export function findPlans(rgba, W, H, { hard = false } = {}) {
     const all = pieces(grow(g.map((v) => (v < 200 ? 1 : 0)), W, H, 1.5), W, H).list.filter((c) => c && c.n > 9 * (c.x1 - c.x0 + c.y1 - c.y0)).map((c) => ({ x: c.x0, y: c.y0, w: c.x1 - c.x0 + 1, h: c.y1 - c.y0 + 1 })), whole = all.sort((a, b) => size(b) - size(a))[0];
     if (whole && size(whole) > W * H * 0.1 && !out.some((o) => o.sure && size(o) > size(whole) * 0.35)) return [{ ...whole, score: 1, sure: true }];
   }
+  // pale grey walls: the black walls of a shelter or a kitchen are not the plan when a third of its walls lie outside them
+  if (hard === 'grow' && out.some((o) => o.sure)) {
+    const solid = Uint8Array.from(g, (v, i) => (v < 200 && Math.max(rgba[i * 4], rgba[i * 4 + 1], rgba[i * 4 + 2]) - Math.min(rgba[i * 4], rgba[i * 4 + 1], rgba[i * 4 + 2]) < 30 ? 1 : 0));
+    for (const b of drawings(g, W, H)) {
+      const mine = out.filter((o) => inside(o, b) > 0.6); if (!mine.some((o) => o.sure) || mine.some((o) => size(o) > size(b) * 0.85) || !drawn(rgba, W, b)) continue;
+      const thick = open(solid, W, H, Math.max(b.w, b.h) * 0.003);   // on the plan of a whole storey the walls are thinner than this
+      let all = 0, left = 0;
+      for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) if (thick[y * W + x]) { all++; if (!mine.some((o) => x >= o.x && x <= o.x + o.w && y >= o.y && y <= o.y + o.h)) left++; }
+      if (left > all * 0.35 && all > size(b) * 0.02) { const pad = Math.round(Math.max(b.w, b.h) * 0.05), x = Math.max(0, b.x - pad), y = Math.max(0, b.y - pad); out = [...out.filter((o) => !mine.includes(o)), { x, y, w: Math.min(W, b.x + b.w + pad) - x, h: Math.min(H, b.y + b.h + pad) - y, score: 1, sure: true }]; }
+    }
+  }
   return out.sort((a, b) => b.sure - a.sure || b.score - a.score);
+}
+/** Joins boxes { x0, y0, x1, y1 } that lie within reach of each other, until none do. */
+function joinNear(parts, reach, join) {
+  for (let again = true; again;) {
+    again = false;
+    for (let i = 0; i < parts.length && !again; i++) for (let j = i + 1; j < parts.length; j++) {
+      const p = parts[i], q = parts[j], r = reach(p, q);
+      if (p.x0 > q.x1 + r || q.x0 > p.x1 + r || p.y0 > q.y1 + r || q.y0 > p.y1 + r) continue;
+      parts[i] = { ...join(p, q), x0: Math.min(p.x0, q.x0), y0: Math.min(p.y0, q.y0), x1: Math.max(p.x1, q.x1), y1: Math.max(p.y1, q.y1) };
+      parts.splice(j, 1); again = true; break;
+    }
+  }
+  return parts;
+}
+/** How far apart two parts of one plan can lie: a front door is about a tenth of a flat. */
+const apart = (W, door) => (p, q) => Math.max(W * 0.035, Math.min(Math.max(p.x1 - p.x0, p.y1 - p.y0), Math.max(q.x1 - q.x0, q.y1 - q.y0)) * door);
+/** What hangs together by its lines on a page, without words and a border around the page. */
+function drawings(g, W, H) {
+  const list = pieces(grow(g.map((v) => (v < 200 ? 1 : 0)), W, H, 1.5), W, H).list.filter((c) => c && Math.max(c.x1 - c.x0, c.y1 - c.y0) > W * 0.12 && (c.x1 - c.x0 < W * 0.95 || c.y1 - c.y0 < H * 0.95));
+  return joinNear(list, apart(W, 0.13), () => ({})).map((c) => ({ x: c.x0, y: c.y0, w: c.x1 - c.x0 + 1, h: c.y1 - c.y0 + 1 }));
 }
 function plansIn(ink0, least, rgba, W, H, further = false) {
   const dark = new Uint8Array(W * H);
@@ -160,17 +191,9 @@ function plansIn(ink0, least, rgba, W, H, further = false) {
   }
   // doorways and windows break the outline into parts: join the parts that overlap or almost touch
   const frame = (c) => further && c.x1 - c.x0 > W * 0.85 && c.y1 - c.y0 > H * 0.85 && rows[c.id].size + cols[c.id].size < 16; // a border around the page
-  let parts = list.filter((c) => c && !frame(c) && rows[c.id].size + cols[c.id].size >= 3 && ink[c.id] / Math.max(1, (c.x1 - c.x0) * (c.y1 - c.y0)) < 0.8)
+  const parts = list.filter((c) => c && !frame(c) && rows[c.id].size + cols[c.id].size >= 3 && ink[c.id] / Math.max(1, (c.x1 - c.x0) * (c.y1 - c.y0)) < 0.8)
     .map((c) => ({ x0: c.x0, y0: c.y0, x1: c.x1, y1: c.y1, ink: ink[c.id], r: rows[c.id].size, c: cols[c.id].size }));
-  for (let again = true; again;) {
-    again = false;
-    for (let i = 0; i < parts.length && !again; i++) for (let j = i + 1; j < parts.length; j++) {
-      const p = parts[i], q = parts[j], long = (c) => Math.max(c.x1 - c.x0, c.y1 - c.y0), reach = Math.max(W * 0.035, Math.min(long(p), long(q)) * 0.11);   // a front door is about a tenth of a flat
-      if (p.x0 > q.x1 + reach || q.x0 > p.x1 + reach || p.y0 > q.y1 + reach || q.y0 > p.y1 + reach) continue;
-      parts[i] = { x0: Math.min(p.x0, q.x0), y0: Math.min(p.y0, q.y0), x1: Math.max(p.x1, q.x1), y1: Math.max(p.y1, q.y1), ink: p.ink + q.ink, r: p.r + q.r, c: p.c + q.c };
-      parts.splice(j, 1); again = true; break;
-    }
-  }
+  joinNear(parts, apart(W, 0.11), (p, q) => ({ ink: p.ink + q.ink, r: p.r + q.r, c: p.c + q.c }));
   // small parts left out above, such as the end of a wall, still belong to the plan they touch
   for (const p of parts) for (const c of list) if (c && !frame(c) && c.n > W * 0.5 && ink[c.id] > 0 && c.x0 <= p.x1 + W * 0.03 && c.x1 >= p.x0 - W * 0.03 && c.y0 <= p.y1 && c.y1 >= p.y0) { p.x0 = Math.min(p.x0, c.x0); p.x1 = Math.max(p.x1, c.x1); p.y0 = Math.min(p.y0, c.y0); p.y1 = Math.max(p.y1, c.y1); }
   const out = [];
@@ -816,17 +839,20 @@ function readWindows(flat, r, g, M, mm) {
   }
 }
 
-/** How much of a room's outline is thick structural wall: the household shelter is thick all round. */
+/** How much of a room's outline is thick structural wall: the household shelter is thick all round. flat.walls: the usual thickness of a wall in mm. */
 function readThickness(flat, r, M, mm) {
+  const deep = [];
   for (const room of flat.rooms) {
     let n = 0, thick = 0;
     for (const e of edgesOf(room.rects)) for (let t = e.from + 40; t < e.to; t += 60) {
-      const o = 170, px = Math.round((e.dir === 'y' ? e.at + e.out * o : t) / mm + M), py = Math.round((e.dir === 'y' ? t : e.at + e.out * o) / mm + M);
-      if (px < 0 || py < 0 || px >= r.W || py >= r.H) continue;
-      n++; if (r.wall[py * r.W + px]) thick++;
+      const wall = (o) => { const px = Math.round((e.dir === 'y' ? e.at + e.out * o : t) / mm + M), py = Math.round((e.dir === 'y' ? t : e.at + e.out * o) / mm + M); return px < 0 || py < 0 || px >= r.W || py >= r.H ? null : r.wall[py * r.W + px]; };
+      const at = wall(170); if (at === null) continue;
+      n++; if (at) thick++;
+      if (wall(40)) { let o = 40; while (o < 2000 && wall(o)) o += 20; deep.push(o); }
     }
     room.thick = n ? +(thick / n).toFixed(2) : 0;
   }
+  flat.walls = deep.sort((x, y) => x - y)[deep.length >> 1] || 0;
 }
 
 /* ---------- open kitchens ---------- */
