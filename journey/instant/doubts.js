@@ -25,7 +25,7 @@ export function doubts(flat) {
   (flat.bent || []).forEach((q, at) => list.push({ what: 'bent', at }));   // rooms are made of straight pieces: a slanted or round wall cannot be shown
   if (bedrooms(flat)) list.push({ what: 'beds' });
   (flat.lost || []).forEach((m, at) => { if (!flat.rooms.some((r) => inside(r, m.x, m.y))) list.push({ what: 'lost', at }); });
-  (flat.unread || []).forEach((q, at) => { if (!flat.rooms.some((r) => inside(r, (q[0] + q[2]) / 2, (q[1] + q[3]) / 2))) list.push({ what: 'unread', at }); });
+  (flat.unread || []).forEach((q, at) => { if (!flat.rooms.some((r) => inside(r, ...q.at))) list.push({ what: 'unread', at }); });
   for (const r of flat.rooms) {
     if (r.sure) continue; const ways = next(r);
     if (r.unsure) list.push({ what: 'room', why: r.unsure, room: r.id });

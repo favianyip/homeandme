@@ -88,10 +88,10 @@ test('a kitchen read together with the passage to the bedrooms is divided into a
 });
 
 test('floor without a room and a slanted wall are asked about, never passed over', () => {
-  const f = flat(); f.unread = [[8200, 0, 9800, 3000]]; f.bent = [{ box: [7000, 7000, 8000, 8000], line: [[7000, 7000], [8000, 8000]] }]; const open = () => doubts(f).filter((d) => ['unread', 'bent'].includes(d.what));
+  const f = flat(); f.unread = [{ box: [8200, 0, 9800, 3000], at: [9000, 1500] }]; f.bent = [{ box: [7000, 7000, 8000, 8000], line: [[7000, 7000], [8000, 8000]] }]; const open = () => doubts(f).filter((d) => ['unread', 'bent'].includes(d.what));
   assert.deepEqual(open().map((d) => d.what), ['bent', 'unread']); assert.ok(open().every((d) => question(f, d).team)); assert.match(question(f, open()[0]).text, /slanted or round/); assert.equal(question(f, open()[0]).no, undefined);
-  settle(f, open()[0]); assert.deepEqual(open().map((d) => d.what), ['unread']); f.rooms.push(room('r9', 'store', f.unread[0])); assert.equal(open().length, 0); f.rooms.pop(); settle(f, open()[0]); assert.equal(open().length, 0);
-  const g = flat(); g.unread = [[0, 0, 1000, 1000]]; g.bent = [{ box: [0, 0, 2000, 1000], line: [[0, 0], [2000, 1000]] }]; g.sqm = 80; resize(g, 20); assert.ok(Math.abs(g.unread[0][2] - 500) < 30 && Math.abs(g.bent[0].line[1][0] - 1000) < 60 && Math.abs(g.bent[0].box[2] - 1000) < 60);
+  settle(f, open()[0]); assert.deepEqual(open().map((d) => d.what), ['unread']); f.rooms.push(room('r9', 'store', f.unread[0].box)); assert.equal(open().length, 0); f.rooms.pop(); settle(f, open()[0]); assert.equal(open().length, 0);
+  const g = flat(); g.unread = [{ box: [0, 0, 1000, 1000], at: [500, 500] }]; g.bent = [{ box: [0, 0, 2000, 1000], line: [[0, 0], [2000, 1000]] }]; g.sqm = 80; resize(g, 20); assert.ok(Math.abs(g.unread[0].box[2] - 500) < 30 && Math.abs(g.bent[0].line[1][0] - 1000) < 60 && Math.abs(g.bent[0].box[2] - 1000) < 60);
 });
 
 test('a passage as wide as its way into the living room stays open: no wall above it and no door', () => {

@@ -6,8 +6,9 @@ import { oddShapes } from './odd-shapes.js';
 
 const JOBS = {
   find: findPlans,
-  /** The rooms, and what they cannot hold: slanted or round walls, and floor no room covers. The reader clears the pixels as it works, so they are kept first. */
-  read(rgba, W, H, options) { const kept = Uint8ClampedArray.from(rgba), flat = readPlan(rgba, W, H, options); return flat.ok ? Object.assign(flat, oddShapes(kept, W, H, flat, options.words)) : flat; },
+  read: readPlan,
+  /** What the rooms cannot hold: slanted or round walls, and floor no room covers. Looked for on the plan with its letters, because parts of a slanted line are easily taken for letters. */
+  odd: (rgba, W, H, { flat, words }) => oddShapes(rgba, W, H, flat, words),
   /** A scan or photo made straight and clean: new pixels, or null when it is fine. */
   straighten: (rgba, W, H) => straighten(rgba, W, H),
   /** The letters alone for the text reader, and the sheet without them: letters are not walls. A coloured plan keeps its letters. */

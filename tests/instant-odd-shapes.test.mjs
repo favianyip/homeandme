@@ -20,5 +20,5 @@ test('a slanted corner is found', () => { const { made, odd } = look(8106, true)
 test('straight plans get no such question, and a room that was not read does', () => {
   const { flat, odd } = look(8000, false); assert.deepEqual(odd, { bent: [], unread: [] });
   const s = sample(8000), gone = flat.rooms.find((r) => r.kind === 'main'); flat.rooms = flat.rooms.filter((r) => r !== gone); flat.windows = flat.windows.filter((w) => w.room !== gone.id); flat.openings = flat.openings.filter((o) => o.a !== gone.id && o.b !== gone.id);
-  const { unread } = oddShapes(s.pic.rgba, s.pic.W, s.pic.H, flat, s.pic.words), [x0, y0, x1, y1] = gone.rects[0], x = (x0 + x1) / 2, y = (y0 + y1) / 2; assert.ok(unread.some((q) => x > q[0] && x < q[2] && y > q[1] && y < q[3]));
+  const { unread } = oddShapes(s.pic.rgba, s.pic.W, s.pic.H, flat, s.pic.words), [x0, y0, x1, y1] = gone.rects[0], x = (x0 + x1) / 2, y = (y0 + y1) / 2; assert.ok(unread.some(({ box: q, at }) => x > q[0] && x < q[2] && y > q[1] && y < q[3] && at[0] > x0 && at[0] < x1 && at[1] > y0 && at[1] < y1));
 });

@@ -69,7 +69,7 @@ export function boxRoom(flat, p, q) {
 /** Give the plan its true size again when the customer corrects the floor area. */
 export function resize(flat, sqm) {
   const k = Math.sqrt(sqm / flat.sqm), n = (v) => Math.round(v * k); for (const r of flat.rooms) { r.rects = r.rects.map((q) => q.map(n)); r.area = +(r.area * k * k).toFixed(2); } for (const o of [...flat.openings, ...flat.windows]) { o.at = n(o.at); o.from = n(o.from); o.to = n(o.to); delete o.gap; if (o.side) o.side = o.side.map(n); }
-  for (const m of flat.lost || []) { m.x = n(m.x); m.y = n(m.y); } if (flat.unread) flat.unread = flat.unread.map((q) => q.map(n)); for (const b of flat.bent || []) { b.box = b.box.map(n); b.line = b.line.map((q) => q.map(n)); } flat.mmPerPx *= k; flat.sqm = sqm; return flat;
+  for (const m of flat.lost || []) { m.x = n(m.x); m.y = n(m.y); } for (const u of flat.unread || []) { u.box = u.box.map(n); u.at = u.at.map(n); } for (const b of flat.bent || []) { b.box = b.box.map(n); b.line = b.line.map((q) => q.map(n)); } flat.mmPerPx *= k; flat.sqm = sqm; return flat;
 }
 
 const inside = (r, x, y) => r.rects.some((q) => x > q[0] && x < q[2] && y > q[1] && y < q[3]), OUT = (o) => o.a === 'out' || o.b === 'out';

@@ -3,7 +3,7 @@
 // page can ask. Pure functions on pixels and a flat in the "hnm-flat-v1" form.
 import { pieces, within } from './read-plan.js';
 
-const CHORD = 560, BOW = 50, SLOPE = 0.2, LEAST = 620, BULGE = 1700, GAP = 560;   // mm: a piece of wall, how far it may bow, its slope, the length that counts, the flat top of a bay, and half the widest gap in a wall
+const CHORD = 560, BOW = 50, SLOPE = 0.2, LEAST = 620, BULGE = 1700, GAP = 700;   // mm: a piece of wall, how far it may bow, its slope, the length that counts, the flat top of a bay, and half the widest gap in a wall
 const reach = (q, x, y) => Math.hypot(Math.max(q[0] - x, 0, x - q[2]), Math.max(q[1] - y, 0, y - q[3]));
 
 /** The paper around the flat: what is reached from the edge of the picture without crossing a line. With a size, only a disc of that size (px) is let
@@ -72,7 +72,7 @@ function slants(sheet, W, H, flat) {
   return found;
 }
 
-/** Floor inside the outer walls that no room covers: boxes in mm. It has lines nearly all round, and walls or rooms for more than half. Where
+/** Floor inside the outer walls that no room covers: { box, at } in mm, at being a point on that floor. It has lines nearly all round, and walls or rooms for more than half. Where
  *  floors are coloured, white is a pipe shaft, a ledge or furniture. */
 function bare({ out, ink }, rgba, W, H, flat, near) {
   const mm = flat.mmPerPx, room = new Uint8Array(W * H), dark = new Uint8Array(W * H), DEEP = 320, list = [];
@@ -84,8 +84,8 @@ function bare({ out, ink }, rgba, W, H, flat, near) {
   const { lab, list: parts } = pieces(within(stop, W, H, DEEP / mm, 1, 0), W, H), far = Math.round((DEEP + 260) / mm);
   for (const c of parts.slice(1)) {
     const k = DEEP / mm, box = [(c.x0 - k) * mm, (c.y0 - k) * mm, (c.x1 + k) * mm, (c.y1 + k) * mm]; if ((box[2] - box[0]) * (box[3] - box[1]) < 1.2e6 || !near(box) || ((box[2] - box[0]) * (box[3] - box[1]) < 3e6 && swings.some(([x, y]) => reach(box, x, y) === 0))) continue;
-    let all = 0, shut = 0, solid = 0; for (let y = c.y0; y <= c.y1; y++) for (let x = c.x0; x <= c.x1; x++) if (lab[y * W + x] === c.id) for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { if (lab[(y + dy) * W + x + dx] === c.id) continue; all++; let line = 0; for (let n = 1; n <= far; n++) { const X = x + dx * n, Y = y + dy * n; if (X < 0 || Y < 0 || X >= W || Y >= H) break; const p = Y * W + X; if (wall[p] || room[p]) { solid++; line = 1; break; } line |= dark[p]; } shut += line; }
-    if (shut > all * 0.68 && solid > all * 0.5 && !(tinted && tint(box) < 0.5)) list.push(box.map(Math.round));
+    let all = 0, shut = 0, solid = 0, at = null, off = 1e9; for (let y = c.y0; y <= c.y1; y++) for (let x = c.x0; x <= c.x1; x++) if (lab[y * W + x] === c.id) { const aside = Math.hypot(x - (c.x0 + c.x1) / 2, y - (c.y0 + c.y1) / 2); if (aside < off) { off = aside; at = [x * mm, y * mm].map(Math.round); } for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { if (lab[(y + dy) * W + x + dx] === c.id) continue; all++; let line = 0; for (let n = 1; n <= far; n++) { const X = x + dx * n, Y = y + dy * n; if (X < 0 || Y < 0 || X >= W || Y >= H) break; const p = Y * W + X; if (wall[p] || room[p]) { solid++; line = 1; break; } line |= dark[p]; } shut += line; } }
+    if (shut > all * 0.68 && solid > all * 0.5 && !(tinted && tint(box) < 0.5)) list.push({ box: box.map(Math.round), at });
   }
   return list;
 }
@@ -93,6 +93,7 @@ function bare({ out, ink }, rgba, W, H, flat, near) {
 /** The two sides of one bay, left and right of its straight window, are one piece. */
 function joined(list) {
   const got = []; for (const b of list) {
+    if (got.some((q) => [0, 1].every((k) => Math.min(q.box[k + 2], b.box[k + 2]) > Math.max(q.box[k], b.box[k])))) continue;   // the inner and the outer face of one wall
     const o = got.find((q) => [0, 1].some((k) => { const m = 1 - k, gap = Math.max(q.box[k], b.box[k]) - Math.min(q.box[k + 2], b.box[k + 2]), same = Math.min(q.box[m + 2], b.box[m + 2]) - Math.max(q.box[m], b.box[m]); return gap < BULGE * 1.5 && same > 0.6 * Math.min(q.box[m + 2] - q.box[m], b.box[m + 2] - b.box[m]) && Math.max(q.box[m + 2] - q.box[m], b.box[m + 2] - b.box[m]) < 1100; }));
     if (!o) { got.push(b); continue; } const ends = (p, q) => Math.hypot(p.line[p.line.length - 1][0] - q.line[0][0], p.line[p.line.length - 1][1] - q.line[0][1]);
     o.line = ends(o, b) < ends(b, o) ? [...o.line, ...b.line] : [...b.line, ...o.line]; o.box = [Math.min(o.box[0], b.box[0]), Math.min(o.box[1], b.box[1]), Math.max(o.box[2], b.box[2]), Math.max(o.box[3], b.box[3])];
@@ -100,11 +101,13 @@ function joined(list) {
   return got;
 }
 
-/** What to ask about: bent, slanted or round outer walls as { box, line }, and unread, boxes of floor inside the outer walls that no room covers. All in mm.
+/** What to ask about: bent, slanted or round outer walls as { box, line }, and unread, floor inside the outer walls that no room covers, as { box, at }. All in mm.
  *  words: what is printed, { t, x, y } in pixels; an air-con ledge is not floor. */
 export function oddShapes(rgba, W, H, flat, words = []) {
   const near = (b) => flat.rooms.some((r) => r.rects.some((q) => Math.max(q[0] - b[2], b[0] - q[2], q[1] - b[3], b[1] - q[3]) < 500)), sheet = paper(rgba, W, H, flat), bent = slants(sheet, W, H, flat);
-  // once more with the gaps in the outer wall closed: on a sheet of thin lines the paper often runs into the flat
-  for (const b of slants(paper(rgba, W, H, flat, GAP / flat.mmPerPx), W, H, flat)) if (!bent.some((o) => Math.min(o.box[2], b.box[2]) > Math.max(o.box[0], b.box[0]) - 300 && Math.min(o.box[3], b.box[3]) > Math.max(o.box[1], b.box[1]) - 300)) bent.push(b);
-  return { bent: joined(bent), unread: bare(sheet, rgba, W, H, flat, near).filter((q) => !words.some((w) => /LEDGE|AIR-?\s?CON/i.test(w.t) && reach(q, w.x * flat.mmPerPx, w.y * flat.mmPerPx) < 400)) };
+  // once more with the gaps in the outer wall closed: the paper often runs into the flat, through thin lines or an entrance drawn without a door
+  const shut = paper(rgba, W, H, flat, GAP / flat.mmPerPx), apart = (a, b) => Math.min(a[2], b[2]) < Math.max(a[0], b[0]) - 300 || Math.min(a[3], b[3]) < Math.max(a[1], b[1]) - 300, unread = bare(sheet, rgba, W, H, flat, near);
+  for (const b of slants(shut, W, H, flat)) if (bent.every((o) => apart(o.box, b.box))) bent.push(b);
+  for (const q of bare(shut, rgba, W, H, flat, near)) if (!unread.some((o) => q.at[0] > o.box[0] && q.at[0] < o.box[2] && q.at[1] > o.box[1] && q.at[1] < o.box[3])) unread.push(q);
+  return { bent: joined(bent), unread: unread.filter((q) => !words.some((w) => /LEDGE|AIR-?\s?CON/i.test(w.t) && reach(q.box, w.x * flat.mmPerPx, w.y * flat.mmPerPx) < 400)) };
 }
