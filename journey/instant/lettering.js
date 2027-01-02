@@ -10,8 +10,8 @@ const SPELL = ['KITCHEN', 'LIVING', 'DINING', 'BEDROOM', 'BATH', 'MASTER', 'TOIL
 const away = (a, b) => { let row = Array.from({ length: b.length + 1 }, (_, j) => j); for (let i = 1; i <= a.length; i++) { const next = [i]; for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] !== b[j - 1])); row = next; } return row[b.length]; };
 /** A word as the text reader saw it, { text, confidence }, put right when it is nearly a room name. Empty when it is only noise. */
 export function spelled({ text, confidence }) {
-  const t = text.toUpperCase().replace(/[^A-Z]/g, ''); if (/^I?W+[CGE]+$/.test(t)) return 'WC'; if (/^(.?ATH|BAT?.?|A?THI|B?A?T?HI?WC)$/.test(t) || /^.{0,3}H\s?\/(WC)?$/i.test(text.trim())) return 'BATH'; if (/^MA(I|[IL1]?N)$/.test(t)) return 'MAIN'; if (/^BEDR/.test(t)) return 'BEDROOM'; if (/^(HOU|HOUS|.OUSE|HOLD|OLD)$/.test(t)) return 'HOUSEHOLD'; if (/^.?.?TCH/.test(t)) return 'KITCHEN';
-  const part = t.length < 3 ? [] : SPELL.filter((n) => n !== 'MASTER' && t.length * 2 >= n.length && (n.startsWith(t) || n.endsWith(t))); if (part.length === 1) return part[0];   // a door or a wall hides the rest
+  const t = text.toUpperCase().replace(/[^A-Z]/g, ''); if (/^I?W+[CGE]+$/.test(t)) return 'WC'; if (/^(.?ATH|BATH?.?|A?THI|B?A?T?HI?WC)$/.test(t) || (/^BA.?$/.test(t) && confidence > 60) || /^.{0,3}H\s?\/(WC)?$/i.test(text.trim())) return 'BATH'; if (/^MA(I|[IL1]?N)$/.test(t)) return 'MAIN'; if (/^BEDR/.test(t)) return 'BEDROOM'; if (/^(HOU|HOUS|.OUSE|HOLD|OLD)$/.test(t)) return 'HOUSEHOLD'; if (/^.?.?TCH/.test(t)) return 'KITCHEN';
+  const part = t.length < 3 ? [] : SPELL.filter((n) => n !== 'MASTER' && t.length * 2 >= n.length && (n.startsWith(t) || n.endsWith(t) || (t.length > 3 && n.includes(t)))); if (part.length === 1) return part[0];   // a door or a wall hides the rest
   const near = t.length < 4 ? null : SPELL.map((n) => [away(t, n), n]).sort((a, b) => a[0] - b[0])[0];
   return near && near[0] <= near[1].length / 3.4 ? near[1] : confidence > 40 ? text : '';
 }
@@ -24,7 +24,8 @@ function around(gray, W, H, r) {
 
 /** Grey picture, W x H, with only the letters left on white paper. A small solid block is not a letter but the end of a wall. */
 export function lettersOnly(gray, W, H) {
-  const long = Math.max(W, H), ink = new Uint8Array(W * H), out = new Uint8Array(W * H).fill(255); const under = around(gray, W, H, Math.round(long * 0.008)); for (let i = 0; i < ink.length; i++) ink[i] = gray[i] < 105 || (gray[i] < 165 && gray[i] < under(i) * 0.85) ? 1 : 0;   // a dark timber floor is not ink
+  const long = Math.max(W, H), ink = new Uint8Array(W * H), out = new Uint8Array(W * H).fill(255); const under = around(gray, W, H, Math.round(long * 0.008)), side = Math.max(2, Math.round(long * 0.0025)), thin = (i) => [1, W].some((d) => [d, -d].every((n) => gray[i + n * side] > gray[i] + 50));
+  for (let i = 0; i < ink.length; i++) ink[i] = gray[i] < 105 || (gray[i] < 165 && (gray[i] < under(i) * 0.85 || thin(i))) ? 1 : 0;   // a dark timber floor is not ink, a pale thin line is
   // a short straight stroke between two lines that run along it is the broken line of a window
   const run = (x, y, dx, dy, n) => { for (let k = 0; k < n; k++) if (!ink[(y + k * dy) * W + x + k * dx]) return false; return true; }, deep = Math.round(long * 0.011);
   const pane = (c, w, h) => { const flat = w > h, [n, thin] = flat ? [w, h] : [h, w]; if (thin > long * 0.003 || n < thin * 3 || n < long * 0.006) return false; const beside = (side) => { for (let k = 2; k <= deep; k++) { const x = flat ? c.x0 : side < 0 ? c.x0 - k : c.x1 + k, y = flat ? (side < 0 ? c.y0 - k : c.y1 + k) : c.y0; if (x >= 0 && y >= 0 && x < W && y < H && run(x, y, flat ? 1 : 0, flat ? 0 : 1, n)) return true; } return false; }; return beside(-1) && beside(1); };

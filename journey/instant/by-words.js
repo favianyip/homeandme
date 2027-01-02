@@ -4,7 +4,7 @@ import { addRoom, between } from './edit.js';
 import { growRoom } from './grow.js';
 import { applySplit, areaOf, cutsOf, edgesOf, mainPart, roomAt, splitRects } from './read-plan.js';
 
-const KINDS = [['air', /^ACCESS|AIR.?CON|^LEDGE|CHUTE|REFUSE|CORRIDOR|^LIFT|^VOID/i], ['main', /MAIN|MASTER/i], ['shelter', /SHELTER|HOUSE-?\s*HOLD|^HS$/i], ['bath', /BATH|W\.?C\b|TOILET/i], ['yard', /YARD|UTILITY|^SERVICE$/i], ['kitchen', /KITCHEN/i], ['living', /LIVING/i], ['dining', /DINING/i], ['study', /STUDY/i], ['balcony', /BALCONY/i], ['store', /STORE/i], ['bedroom', /BED/i]];
+const KINDS = [['air', /^ACCESS|AIR.?CON|^LEDGE|CHUTE|REFUSE|CORRIDOR|^LIFT|^VOID/i], ['main', /MAIN|MASTER/i], ['shelter', /SHELTER|HOUSE-?\s*HOLD|^HS$/i], ['bath', /BATH|W\.?C\b|TOILET/i], ['kitchen', /KITCHEN/i], ['yard', /YARD|UTILITY|^SERVICE$/i], ['living', /LIVING/i], ['dining', /DINING/i], ['study', /STUDY/i], ['balcony', /BALCONY/i], ['store', /STORE/i], ['bedroom', /BED/i]];
 const kindOf = (t) => (KINDS.find(([, re]) => re.test(t)) || [])[0];
 /** Words that stand together name one room: MAIN + BEDROOM, BATH / WC, KITCHEN / DINING, ACCESS BALCONY. The first of a pair wins. */
 const SAME = { 'main-bedroom': 1, 'bath-bath': 1, 'kitchen-dining': 1, 'living-dining': 1, 'air-balcony': 1, 'air-air': 1, 'kitchen-yard': 1, 'shelter-shelter': 1, 'living-living': 1, 'main-main': 1, 'yard-yard': 1, 'yard-balcony': 1 };

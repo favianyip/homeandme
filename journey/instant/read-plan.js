@@ -13,7 +13,7 @@
 import { freeBalcony, freePassage } from './run-on.js';
 import { closeWays, fillHollow, findWays, sheetWalls, swings } from './doorways.js';
 import { factsOf, settle } from './names.js';
-import { doubtNames, takeNames } from './doubts.js';
+import { doubtNames, oneOfEach, takeNames } from './doubts.js';
 import { printedScale } from './area.js';
 import { addNamedRooms, agreement, besideDoor, clearSwings, dropStray, findSwings, oneDoorPerBath, joinUnnamed, printedRooms, readGate, readFaintDoors, readSheetDoors, readSheetWindows, splitNamedRooms, soundDoors, fillCorners } from './by-words.js';
 import { roomsByLines } from './by-lines.js';
@@ -717,8 +717,11 @@ export function readPlan(rgba, W, H, { sqm = 90, words = [], trace = null } = {}
     if (home.way === 'names') readFaintDoors(home, ink, M, mm);
     if (named) readSheetWindows(home, ink, (x, y) => g2[Math.round(y) * W2 + Math.round(x)], M, mm, home.way === 'names' ? findSwings(sheet(), W2, H2, mm, [330, 700]) : []);
   }
-  if (home) { const { mmPerPx: mm } = home, { drawn } = sheet(), tone = (x, y) => g2[Math.round(y) * W2 + Math.round(x)], at = (f) => (x, y) => f(x / mm + M, y / mm + M); const said = marks.length ? marks : printedRooms(words, mm), names = said.filter((m) => m.kind !== 'air').length > 3 && said.map((m) => ({ kind: m.kind, x: m.x * mm, y: m.y * mm }));
-    if (names && !marks.length) { addNamedRooms(home, g2, W2, H2, M, mm, said); takeNames(home, names); splitNamedRooms(home, said.filter((m) => m.kind !== 'living'), mm, (x, y) => tone(x, y) < 170, M, tone); } else if (names) takeNames(home, names);
+  if (home) { const { mmPerPx: mm } = home, { drawn } = sheet(), tone = (x, y) => g2[Math.round(y) * W2 + Math.round(x)], at = (f) => (x, y) => f(x / mm + M, y / mm + M);
+    // the strokes of a wardrobe can read as BATH: such a word alone, in a bedroom that has its name, says nothing
+    const inRoom = (r, m) => r.rects.some((q) => m.x * mm > q[0] && m.x * mm < q[2] && m.y * mm > q[1] && m.y * mm < q[3]), printed = printedRooms(words, mm), wardrobe = (m) => m.kind === 'bath' && m.n < 2 && home.rooms.some((r) => inRoom(r, m) && printed.some((o) => ['main', 'bedroom'].includes(o.kind) && inRoom(r, o)));
+    const said = marks.length ? marks : printed.filter((m) => !wardrobe(m)), names = said.filter((m) => m.kind !== 'air').length > 3 && said.map((m) => ({ kind: m.kind, x: m.x * mm, y: m.y * mm }));
+    if (names && !marks.length) { addNamedRooms(home, g2, W2, H2, M, mm, said); takeNames(home, names); splitNamedRooms(home, home.rooms.some((r) => r.kind === 'kitchen') ? said.filter((m) => m.kind !== 'living') : said, mm, (x, y) => tone(x, y) < 170, M, tone); oneOfEach(home, names); } else if (names) takeNames(home, names);
     freePassage(home); if (!marks.length) freeBalcony(home, at(drawn), at(tone)); soundDoors(home); oneDoorPerBath(home); if (names) doubtNames(home, names, marks.length > 0, words.map((w) => ({ t: w.t, x: w.x * mm, y: w.y * mm })));
     // sizes printed on the plan never win by themselves: where they say something else than what was read, the customer is asked
     const size = printedScale(home, words); if (size && (size.clash || Math.abs(size.f - 1) > 0.03)) home.printed = { f: +size.f.toFixed(4), by: size.by, clash: size.clash };

@@ -7,9 +7,9 @@ import vm from 'node:vm';
 import { printedArea } from '../journey/instant/area.js';
 import { printedRooms, soundDoors, splitNamedRooms } from '../journey/instant/by-words.js';
 import { addRoom, linkRooms, missing, setMainDoor } from '../journey/instant/edit.js';
-import { doubtNames, takeNames } from '../journey/instant/doubts.js';
+import { doubtNames, oneOfEach, takeNames } from '../journey/instant/doubts.js';
 import { growRoom } from '../journey/instant/grow.js';
-import { lettersOnly, paintOver, readWords, spelled } from '../journey/instant/lettering.js';
+import { bedrooms, lettersOnly, paintOver, readWords, spelled } from '../journey/instant/lettering.js';
 import { freeBalcony, freePassage } from '../journey/instant/run-on.js';
 import { picturePdf } from '../journey/instant/small-pdf.js';
 import { cornersOf, flatten, pull, straighten } from '../journey/instant/straight.js';
@@ -169,4 +169,22 @@ test('sizes printed on the plan are weighed against what was read, and never win
   const s = printedScale(flat(), [...areas, ...row]); assert.ok(Math.abs(s.f - 0.9) < 0.005); assert.deepEqual([s.by, s.clash, s.odd], ['both', false, ['r4']]);
   assert.equal(printedScale(flat(), areas.slice(0, 2)), null); assert.equal(printedScale(flat(), [...areas, ...row.map((w) => ({ ...w, x: w.x * 1.3 }))]).clash, true);
   const f = { ...flat(), printed: { f: 0.9, by: 'both', clash: false } }, d = doubts(f).find((q) => q.what === 'size'); assert.match(question(f, d).text, /about 81 square metres, not 100/); settle(f, d); assert.equal(f.sqm, 81); assert.equal(f.rooms[0].rects[0][2], 4500); assert.ok(!doubts(f).some((q) => q.what === 'size'));
+});
+
+test('a name on a dark timber floor is kept for the text reader, and the floor is not taken for ink', () => {
+  const W = 400, H = 300, gray = new Uint8Array(W * H).fill(255), block = (x0, y0, x1, y1, v) => { for (let y = y0; y < y1; y++) gray.fill(v, y * W + x0, y * W + x1); };
+  block(40, 40, 360, 260, 158); for (let n = 0; n < 7; n++) { block(120 + n * 9, 140, 122 + n * 9, 147, 60); block(120 + n * 9, 140, 126 + n * 9, 142, 60); }
+  const kept = lettersOnly(gray, W, H), dark = (x0, y0, x1, y1) => { let n = 0; for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) if (kept[y * W + x] < 165) n++; return n; };
+  assert.ok(dark(115, 135, 190, 152) > 80); assert.equal(dark(200, 160, 350, 250), 0);
+});
+
+test('what a door leaves of a name still counts: BEDROOM, HOUSEHOLD, BATH/WC', () => {
+  for (const [text, name] of [['OOM', 'OOM'], ['HOUS', 'HOUSEHOLD'], ['THWC', 'BATH'], ['IWC', 'WC'], ['MAI', 'MAIN']]) assert.equal(spelled({ text, confidence: 90 }), name);
+  const words = (list) => bedrooms(list.map(([t, x, y]) => ({ t, x, y })), 12).map((w) => w.t);
+  assert.deepEqual(words([['OOM', 300, 100], ['KITCHEN', 300, 300]]), ['BEDROOM', 'KITCHEN']); assert.deepEqual(words([['LIVING', 260, 100], ['OOM', 300, 100]]), ['LIVING', 'OOM']);
+});
+
+test('a second yard or kitchen without a name of its own is a bathroom or a passage', () => {
+  const flat = { rooms: [room('a', 'yard', [0, 0, 2000, 2000]), room('b', 'yard', [0, 3000, 2000, 5000]), room('c', 'kitchen', [3000, 0, 6000, 3000]), room('d', 'kitchen', [3000, 3000, 5000, 5000])] };
+  oneOfEach(flat, [{ kind: 'yard', x: 900, y: 900 }, { kind: 'kitchen', x: 4000, y: 900 }]); assert.deepEqual(flat.rooms.map((r) => r.kind), ['yard', 'bath', 'kitchen', 'hall']);
 });

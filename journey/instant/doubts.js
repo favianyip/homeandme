@@ -93,6 +93,12 @@ export function takeNames(flat, marks) {
   for (const r of flat.rooms) { const said = new Set(marks.filter((m) => m.kind !== 'air' && inside(r, m.x, m.y)).map((m) => m.kind)), [kind] = said; if (said.size === 1 && kind !== r.kind && !(kind === 'bedroom' && r.kind === 'main') && !(['shelter', 'store'].includes(kind) && ['shelter', 'store'].includes(r.kind))) r.kind = kind; }
 }
 
+/** A flat has one kitchen and one service yard. Where the plan prints that name in one room, another room without any name was named wrongly: beside the yard it is a bathroom, and a second kitchen is the way past it. */
+export function oneOfEach(flat, marks) {
+  const has = (r, kind) => marks.some((m) => (kind ? m.kind === kind : m.kind !== 'air') && inside(r, m.x, m.y));
+  for (const [kind, other] of [['yard', 'bath'], ['kitchen', 'hall']]) if (flat.rooms.some((r) => r.kind === kind && has(r, kind))) for (const r of flat.rooms) if (r.kind === kind && !has(r) && r.area > 2.2 && r.area < 7) r.kind = other;
+}
+
 /** Whole words that stand on a plan without naming a room. */
 const KNOWN = /^(AIR|C?ON|LEDGE|SUGGESTED|PARTITION|STUDY|DRY|WET|OPTIONAL|ENTRANCE|ENTRY|FOYER|LOBBY|WARDROBE|FRIDGE|DUCT|RISER|ONLY)$/;
 /** What the reader makes of the printed names: a room without one, or with two, may have the wrong borders. marks: { kind, x, y } in mm. all: a name can
@@ -105,7 +111,7 @@ export function doubtNames(flat, marks, all = true, bits = []) {
     delete r.said; const here = marks.filter((m) => m.kind !== 'air' && inside(r, m.x, m.y)), said = new Set(here.map((m) => m.kind));
     // the same name twice, well apart: two bedrooms or two bathrooms in one
     const twice = here.some((m, i) => [...BEDS, 'bath'].includes(m.kind) && here.slice(i + 1).some((o) => o.kind === m.kind && Math.hypot(o.x - m.x, o.y - m.y) > 1300));
-    const dry = !all && said.size === 2 && said.has('living') && said.has('kitchen');
+    const dry = !all && said.size === 2 && said.has('living') && said.has('kitchen') && flat.rooms.some((o) => o.kind === 'kitchen');
     if ((said.size > 1 && !dry) || twice) r.unsure = 'two'; else if (each && !said.size && r.kind !== 'hall') r.unsure = 'unnamed'; else if (said.size && !said.has(r.kind) && !(!all && said.has('bedroom') && r.kind === 'main')) r.unsure = 'other'; else if (said.size) r.said = true;
     const rest = bits.filter((b) => /^[A-Z]+$/.test(b.t) && !KNOWN.test(b.t) && inside(r, b.x, b.y) && marks.every((m) => Math.hypot(m.x - b.x, m.y - b.y) > 1200 && !(m.kind === 'living' && Math.abs(m.y - b.y) < 250))); if (!r.unsure && rest.some((b) => rest.reduce((n, o) => n + (Math.hypot(o.x - b.x, o.y - b.y) < 1000 ? o.t.length : 0), 0) > 2)) r.unsure = 'letters';
   }
