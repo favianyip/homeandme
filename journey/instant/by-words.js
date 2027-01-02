@@ -277,8 +277,10 @@ export function oneDoorPerBath(flat) {
 export function readFaintDoors(flat, ink, M, mm) {
   const on = (x, y) => { for (const [i, j] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) if (ink(x + i, y + j)) return true; return false; };
   const PAST = { kitchen: ['living', 'hall'], balcony: ['living', 'main', 'bedroom'] };
+  // a gap in a wall with no door seen in it: into a room that has a door, the drawn one may be beside it
+  const kind = (id) => (flat.rooms.find((r) => r.id === id) || {}).kind, bare = flat.openings.filter((o) => o.bare && [o.a, o.b].some((id) => ['yard', 'bath', 'store', 'shelter', 'main', 'bedroom'].includes(kind(id)))); flat.openings = flat.openings.filter((o) => !bare.includes(o));
   for (const room of flat.rooms) {
-    const to = PAST[room.kind], next = flat.rooms.filter((q) => q !== room && (!to || to.includes(q.kind))), ways = flat.openings.filter((o) => o.a === room.id || o.b === room.id);
+    const to = PAST[room.kind], over = bare.filter((o) => o.a === room.id || o.b === room.id), next = flat.rooms.filter((q) => q !== room && (over.length ? over.some((o) => o.a === q.id || o.b === q.id) : !to || to.includes(q.kind))), ways = flat.openings.filter((o) => o.a === room.id || o.b === room.id);
     if (['living', 'hall'].includes(room.kind) || ways.some((o) => !to || next.some((q) => q.id === o.a || q.id === o.b))) continue;
     let best = null; const keep = (door) => { if (!best || door.sure > best.sure) best = door; };
     for (const q of next) for (const b of between(room, q)) {
@@ -287,6 +289,8 @@ export function readFaintDoors(flat, ink, M, mm) {
     }
     if (best) { const { sure, ...door } = best; flat.openings.push({ ...door, unsure: true }); }
   }
+  for (const o of bare) if (!flat.openings.some((q) => [q.a, q.b].includes(o.a) && [q.a, q.b].includes(o.b))) flat.openings.push({ ...o, unsure: true });
+  for (const o of flat.openings) delete o.bare;
 }
 
 /** The zigzag of a folding door, or part of a swing, beside the wall from lo to hi between near and far. at(t, a): a line passes here. */

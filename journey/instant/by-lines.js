@@ -86,7 +86,7 @@ export function roomsByLines(g, swings, W, H, M, mm, sqm, marks) {
       if (!on && !half && size[u] > 1 && ways.length > 2) { later.push(u); continue; }
       // paper between the flat and a measuring line beside it
       if (edge > rim * mm * 0.3 && !ways.length) continue;
-      const [v, e] = half || on || most(near.filter(([, e]) => (e[0] + e[1]) * mm > 400), (e) => e[0] + e[1]) || most(near, all) || []; if (!v || all(e) * mm < (size[u] < 0.3 ? 40 : 400) || (strip(u) && (edge > 400 || (all(e) < rim * 0.55 && e[1] + e[2] < rim * 0.25)))) continue;
+      const [v, e] = half || on || most(near.filter(([, e]) => (e[0] + e[1]) * mm > 400), (e) => e[0] + e[1]) || most(near, all) || []; if (!v || all(e) * mm < (size[u] < 0.3 ? 40 : 400) || (strip(u) && (edge > 400 || (all(e) < rim * 0.7 && e[1] + e[2] < rim * 0.25)))) continue;
       join(u, v); go = true; break;
     }
     // a name with hardly any floor: a pan, a screen or a word cut its room in pieces
@@ -103,9 +103,12 @@ export function roomsByLines(g, swings, W, H, M, mm, sqm, marks) {
   const beside = (s, side) => { for (const k of [0.5, 0.35, 0.65]) for (let o = 2; o < px(420); o++) { const a = s.a + side * o, l = a > 0 && a < (s.horiz ? H : W) && at(s.horiz, s.t + Math.round(s.turn * s.r * k), a); if (l) return l; } return 0; };
   for (const s of doors) {
     const a = beside(s, -1), b = beside(s, 1), mid = s.t + (s.turn * s.r) / 2; if (!a || !b || a === b || crossed(s) > 27 || gaps.some((q) => q.horiz === s.horiz && Math.abs(q.at - s.a) < px(450) && Math.abs((q.lo + q.hi) / 2 - mid) < s.r)) continue;
-    gaps.push({ a, b, horiz: s.horiz, at: s.a, lo: Math.min(s.t, s.t + s.turn * s.r), hi: Math.max(s.t, s.t + s.turn * s.r), len: s.r, leaf: true });
+    gaps.push({ a, b, horiz: s.horiz, at: s.a, lo: Math.min(s.t, s.t + s.turn * s.r), hi: Math.max(s.t, s.t + s.turn * s.r), len: s.r, leaf: true, swings: true });
   }
-  for (const s of ends) { const q = { horiz: s.horiz, a: Math.round((s.from + s.last) / 2), t: s.lo, turn: 1, r: s.hi - s.lo }, a = beside(q, -1), b = beside(q, 1); if (a && b && a !== b && !gaps.some((g) => g.horiz === s.horiz && Math.abs(g.at - q.a) < px(300) && g.lo < s.hi && g.hi > s.lo)) gaps.push({ a, b, horiz: s.horiz, at: q.a, lo: s.lo, hi: s.hi, len: q.r, leaf: true }); }
+  // a bedroom or a bathroom with a door that swings has no second way in through a bare gap, but for the door of its own bathroom; and
+  // two lines right across a gap are the two faces of a wall
+  const doored = (l) => gaps.some((g) => g.swings && (g.a === l || g.b === l)), extra = (a, b) => [[a, b], [b, a]].some(([l, o]) => ['main', 'bedroom', 'bath'].includes(kind(l)) && doored(l) && (kind(o) !== 'bath' || doored(o)));
+  for (const s of ends) { const q = { horiz: s.horiz, a: Math.round((s.from + s.last) / 2), t: s.lo, turn: 1, r: s.hi - s.lo }, a = beside(q, -1), b = beside(q, 1); if (a && b && a !== b && (swung(s) || (!extra(a, b) && crossed(q) < 14)) && !gaps.some((g) => g.horiz === s.horiz && Math.abs(g.at - q.a) < px(300) && g.lo < s.hi && g.hi > s.lo)) gaps.push({ a, b, horiz: s.horiz, at: q.a, lo: s.lo, hi: s.hi, len: q.r, leaf: true, bare: !swung(s) }); }
   // the main door, where no gate shows it: the widest leaf with the living room, a hall or a balcony on one side and open air on the
   // other, past the depth of the wall
   const open = (s, side) => { const mid = s.t + Math.round(s.turn * s.r / 2); for (let o = px(330); o < px(800); o++) if (at(s.horiz, mid, s.a + side * o)) return false; return true; }, entry = [];

@@ -694,7 +694,7 @@ function finish(r, g, M, words, marks, rgba, W0, H0) {
     const A = names.get(q.a), B = names.get(q.b); if (!A && !B) continue;
     const w = q.len * mm, c = ((q.lo + q.hi) / 2 - M) * mm;
     if ((!A || !B) && (w < 600 || w > 1900)) continue;            // to the outside only a front door counts
-    flat.openings.push({ a: A || 'out', b: B || 'out', dir: q.horiz ? 'x' : 'y', at: Math.round((q.at - M) * mm), from: Math.round(c - w / 2), to: Math.round(c + w / 2) });
+    flat.openings.push({ a: A || 'out', b: B || 'out', dir: q.horiz ? 'x' : 'y', at: Math.round((q.at - M) * mm), from: Math.round(c - w / 2), to: Math.round(c + w / 2), ...(q.bare && { bare: true }) });
   }
   // a short gap between two rooms that people can reach another way is a window or a hatch, not a door
   const joined = (skip) => { const met = new Set([flat.rooms[0]?.id]); for (let n = 0; n < met.size;) { n = met.size; for (const o of flat.openings) if (o !== skip && o.a !== 'out' && o.b !== 'out' && met.has(o.a) !== met.has(o.b)) { met.add(o.a); met.add(o.b); } } return met.size; };
