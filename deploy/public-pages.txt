@@ -31,6 +31,7 @@ journey/instant.html
 journey/instant/app.js
 journey/instant/area.js
 journey/instant/bends.js
+journey/instant/bent-edit.js
 journey/instant/bent-walls.js
 journey/instant/by-lines.js
 journey/instant/by-words.js

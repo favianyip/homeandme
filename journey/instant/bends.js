@@ -35,6 +35,8 @@ export const wallLines = (room) => [...wallEdges(room).map(asLine), ...(room.ben
 export const outlineOf = (room) => chain([...wallEdges(room).map(asLine), ...(room.bends || []).map((b) => b.wall)]);
 /** The way out of the room, square to the line from a to b on its wall or in the middle of it. */
 export function outward(room, a, b) { const l = far(a, b) || 1, n = [(b[1] - a[1]) / l, (a[0] - b[0]) / l], m = mix(a, b, 0.5); for (let d = 20; d < 400; d += 20) for (const k of [1, -1]) if (onFloor(room, m[0] + n[0] * d * k, m[1] + n[1] * d * k)) return [-n[0] * k, -n[1] * k]; return n; }
+/** Which hand is outside, walking along this line? */
+export const handOf = (room, [a, b]) => { const n = outward(room, a, b); return n[0] * (b[1] - a[1]) + n[1] * (a[0] - b[0]) > 0 ? 1 : -1; };
 /** The stretches of a door or window in a bend: [[a, b], ...]. */
 export const steps = (o) => (o.path ? o.path.slice(1).map((p, i) => [o.path[i], p]) : []);
 export const trueArea = (room) => +((room.rects.reduce((t, q) => t + (q[2] - q[0]) * (q[3] - q[1]), 0) + patches(room).reduce((t, p) => t + size(p), 0)) / 1e6).toFixed(2);
@@ -75,7 +77,7 @@ function fit(room, loops, fine) {
   }
   room.rects = rects; if (bends.length) room.bends = bends; else delete room.bends; return true;
 }
-const plain = (w) => w.filter((p, i) => !i || i === w.length - 1 || !level(w[i - 1], w[i + 1]) || !level(w[i - 1], p));
+const plain = (w) => w.filter((p, i) => !i || i === w.length - 1 || ![0, 1].some((k) => w[i - 1][k] === p[k] && p[k] === w[i + 1][k]));
 const good = (pts, want) => { const t = triangles(pts); return !!t && Math.abs(t.reduce((v, q) => v + size(q), 0) - want) < 2000; };
 /** Does this line pass through the inside of the box? */
 function through([a, b], q) { let t0 = 0, t1 = 1; for (const k of [0, 1]) { const d = b[k] - a[k], lo = q[k] + 0.5 - a[k], hi = q[k + 2] - 0.5 - a[k]; if (!d) { if (lo > 0 || hi < 0) return false; continue; } const [u, v] = [lo / d, hi / d].sort((m, n) => m - n); t0 = Math.max(t0, u); t1 = Math.min(t1, v); } return t0 < t1; }
@@ -89,10 +91,10 @@ function backOf(rim, wall, rects, loops) {
 }
 
 /** The part of a line between two distances along it. */
-function slice(path, s0, s1) { const out = []; let s = 0; for (let i = 0; i + 1 < path.length; i++) { const l = far(path[i], path[i + 1]), a = Math.max(0, s0 - s), b = Math.min(l, s1 - s); if (b - a > 0.5) { if (!out.length) out.push(mix(path[i], path[i + 1], a / l)); out.push(mix(path[i], path[i + 1], b / l)); } s += l; } if (out.length > 2 && far(out[0], out[1]) < 60) out.shift(); if (out.length > 2 && far(out.at(-1), out.at(-2)) < 60) out.pop(); return out.map((p) => p.map(Math.round)); }
-const place = (path, p) => { let best = null, s = 0; for (let i = 0; i + 1 < path.length; i++) { const n = nearest(path[i], path[i + 1], p), l = far(path[i], path[i + 1]); if (!best || n.far < best.far - 0.01) best = { s: s + n.at * l, far: n.far }; s += l; } return best; };
+export function slice(path, s0, s1) { const out = []; let s = 0; for (let i = 0; i + 1 < path.length; i++) { const l = far(path[i], path[i + 1]), a = Math.max(0, s0 - s), b = Math.min(l, s1 - s); if (b - a > 0.5) { if (!out.length) out.push(mix(path[i], path[i + 1], a / l)); out.push(mix(path[i], path[i + 1], b / l)); } s += l; } if (out.length > 2 && far(out[0], out[1]) < 60) out.shift(); if (out.length > 2 && far(out.at(-1), out.at(-2)) < 60) out.pop(); return out.map((p) => p.map(Math.round)); }
+export const place = (path, p) => { let best = null, s = 0; for (let i = 0; i + 1 < path.length; i++) { const n = nearest(path[i], path[i + 1], p), l = far(path[i], path[i + 1]); if (!best || n.far < best.far - 0.01) best = { s: s + n.at * l, far: n.far }; s += l; } return best; };
 /** A line in pieces, divided where it turns a clear corner. The short steps of a curve stay together. */
-function faces(path) { const out = [[path[0]]]; for (let i = 1; i < path.length; i++) { out.at(-1).push(path[i]); if (i + 1 < path.length) { const a = Math.atan2(path[i][1] - path[i - 1][1], path[i][0] - path[i - 1][0]), b = Math.atan2(path[i + 1][1] - path[i][1], path[i + 1][0] - path[i][0]); if (Math.abs(Math.atan2(Math.sin(b - a), Math.cos(b - a))) > 0.35) out.push([path[i]]); } } return out; }
+export function faces(path) { const out = [[path[0]]]; for (let i = 1; i < path.length; i++) { out.at(-1).push(path[i]); if (i + 1 < path.length) { const a = Math.atan2(path[i][1] - path[i - 1][1], path[i][0] - path[i - 1][0]), b = Math.atan2(path[i + 1][1] - path[i][1], path[i + 1][0] - path[i][0]); if (Math.abs(Math.atan2(Math.sin(b - a), Math.cos(b - a))) > 0.35) out.push([path[i]]); } } return out; }
 /** Put a door or window on this line. On a straight wall it is an ordinary one again. */
 export function lay(o, path, room) {
   const q = boxAround(path), dir = q[2] - q[0] >= q[3] - q[1] ? 'x' : 'y', k = dir === 'x' ? 0 : 1, i = (path.length - 1) >> 1, n = outward(room, path[Math.max(0, i - (path.length % 2 ? 1 : 0))], path[i + 1]); Object.assign(o, { dir, at: Math.round((q[1 - k] + q[3 - k]) / 2), from: Math.round(q[k]), to: Math.round(q[k + 2]) }); if (o.room) o.out = n[1 - k] >= 0 ? 1 : -1; delete o.gap; delete o.depth;

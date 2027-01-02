@@ -27,12 +27,13 @@ Why this way:
 |---|---|---|
 | Format and geometry | `journey/instant/bends.js`, `shapes.js` | done here |
 | 3D walls, furniture, walkways | `bent-walls.js`, `layout.js`, `model.js`, `walkways.js` | done here |
-| Request | `confirmed.js` | done here: carries `bends` and `path`, and the format name |
-| Rooms page | `edit.js`, `doubts.js`, `app.js` | to do: divide, join, resize, doors and windows on a bend, drawing one by hand |
-| Plan reader | `read-plan.js` | to do: the line of a slanted or round wall |
-| Picture engine (homeandme-engine) | `render_flat.py`, a new `bends.py`, `confirmed_to_flat.mjs`, `planner.py` (steps are not walls), `guide.py`, `tour.py`, `plan_view.py` | to do; it refuses `hnm-flat-v2` until then |
+| Request | `confirmed.js` | done here: carries `bends` and `path`, the format name, and `straight`: walls the customer chose to see straight |
+| Corrections by hand | `edit.js`, `bent-edit.js` | done here: divide, join, box, doors, windows, size |
+| Drawing on the Rooms page | `app.js`, `doubts.js` | to do: show the true outline, and the answer "Show it as drawn" |
+| Plan reader | `odd-shapes.js` | finds the outer line; `drawBent` in `bent-edit.js` turns it into a wall. Not joined up yet |
+| Picture engine (homeandme-engine) | `bends.py` and others, branch `claude/slanted-walls-20270102` | for trials only; customer homes with bends stop there and go to the designer |
 
-Until the reader and the Rooms page are done no customer's plan gets a bend, and the page keeps its warning.
+Until all of this is tested together no customer's plan gets a bend, and the page keeps its warning.
 
 ## Limits
 

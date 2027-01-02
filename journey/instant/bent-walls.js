@@ -1,7 +1,7 @@
 // Home & Me instant design: the walls of a flat with slanted or round walls. buildWalls in layout.js makes the right-angled ones as always;
 // this puts the slanted and round ones beside them. A piece that is not a box has its footprint as an eighth value:
 // [x0, y0, x1, y1, z0, z1, kind, [[x, y], ...]], where the first four values are the box around it.
-import { onFloor, outlineOf, outward, patches, wallEdges } from './bends.js';
+import { handOf, onFloor, outlineOf, outward, patches, wallEdges } from './bends.js';
 import { beside, boxAround, corners, divide, far, mix, nearest, size, triangles, without } from './shapes.js';
 
 /** The strips along the straight walls of a bent room, `skin` thick. Where a bend begins they stop, and the slanted wall goes on. */
@@ -10,8 +10,6 @@ export function strips(room, skin) {
   return wallEdges(room).map((e) => { const x = e.dir === 'x', a = e.from - past(x ? [e.from, e.at] : [e.at, e.from]), b = e.to + past(x ? [e.to, e.at] : [e.at, e.to]), lo = Math.min(e.at, e.at + e.out * skin), hi = Math.max(e.at, e.at + e.out * skin); return x ? [a, lo, b, hi] : [lo, a, hi, b]; });
 }
 
-/** Which hand is outside, walking along this line? */
-const handOf = (room, [a, b]) => { const n = outward(room, a, b); return n[0] * (b[1] - a[1]) + n[1] * (a[0] - b[0]) > 0 ? 1 : -1; };
 /** A band along a door or window, from `inner` inside its line to `outer` outside it: one piece for every step. */
 export function band(room, path, inner, outer) { const h = handOf(room, path), a = beside(path, -inner, h), b = beside(path, outer, h); return path.slice(1).map((_, i) => [a[i], a[i + 1], b[i + 1], b[i]]); }
 
