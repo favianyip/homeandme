@@ -54,7 +54,7 @@ export function settle(flat, d) {
 
 /** One room that is two: read so from the printed names, or said by the customer. Only dividing it, or saying it is one room after all, settles this. */
 export const merged = (r) => r.unsure === 'two' || r.unsure === 'split';
-const ROOMS = { two: 'Two room names are printed in this', unnamed: 'We found no name on your plan for this', other: 'Your plan seems to print another name in this', through: 'This' };
+const ROOMS = { two: 'Two room names are printed in this', unnamed: 'We found no name on your plan for this', other: 'Your plan seems to print another name in this', letters: 'There are letters we could not read in this', through: 'This' };
 /** The question in words: { text, yes, no, move }. no and move are left out where they make no sense. */
 export function question(flat, d) {
   const name = (id) => (id === 'out' ? 'outside' : 'the ' + KINDS[(flat.rooms.find((r) => r.id === id) || {}).kind || 'living'].toLowerCase());
@@ -79,8 +79,9 @@ export function takeNames(flat, marks) {
 }
 
 /** What the reader makes of the printed names: a room without one, or with two, may have the wrong borders. marks: { kind, x, y } in mm. all: a name can
- *  be expected in every room. Without that only what was read counts, and a kitchen named in the living room can be a dry kitchen. */
-export function doubtNames(flat, marks, all = true) {
+ *  be expected in every room. Without that only what was read counts, and a kitchen named in the living room can be a dry kitchen.
+ *  bits: what is left of words that gave no name, { t, x, y }: three capitals together, away from every name, may be a name that a door or a wall runs through. DINING stands beside LIVING. */
+export function doubtNames(flat, marks, all = true, bits = []) {
   flat.lost = marks.filter((m) => m.kind !== 'air' && !flat.rooms.some((r) => inside(r, m.x, m.y))).map(({ kind, x, y }) => ({ kind, x: Math.round(x), y: Math.round(y) }));
   for (const r of flat.rooms) {
     delete r.said; const here = marks.filter((m) => m.kind !== 'air' && inside(r, m.x, m.y)), said = new Set(here.map((m) => m.kind));
@@ -88,6 +89,7 @@ export function doubtNames(flat, marks, all = true) {
     const twice = here.some((m, i) => [...BEDS, 'bath'].includes(m.kind) && here.slice(i + 1).some((o) => o.kind === m.kind && Math.hypot(o.x - m.x, o.y - m.y) > 1300));
     const dry = !all && said.size === 2 && said.has('living') && said.has('kitchen');
     if ((said.size > 1 && !dry) || twice) r.unsure = 'two'; else if (all && !said.size && r.kind !== 'hall') r.unsure = 'unnamed'; else if (said.size && !said.has(r.kind) && !(!all && said.has('bedroom') && r.kind === 'main')) r.unsure = 'other'; else if (said.size) r.said = true;
+    const rest = bits.filter((b) => /^(?!AIR$|C?ON$)[A-Z]+$/.test(b.t) && inside(r, b.x, b.y) && marks.every((m) => Math.hypot(m.x - b.x, m.y - b.y) > 1200 && !(m.kind === 'living' && Math.abs(m.y - b.y) < 250))); if (!r.unsure && rest.some((b) => rest.reduce((n, o) => n + (Math.hypot(o.x - b.x, o.y - b.y) < 1000 ? o.t.length : 0), 0) > 2)) r.unsure = 'letters';
   }
   // the edge of an air-con ledge runs along the wall like the lines of a window
   if (all) for (const w of flat.windows) for (const m of marks) if (m.kind === 'air') { const [across, along] = w.dir === 'x' ? [m.y, m.x] : [m.x, m.y], far = (across - w.at) * w.out; if (far > 0 && far < 1600 && along > w.from - 600 && along < w.to + 600) w.unsure = true; }

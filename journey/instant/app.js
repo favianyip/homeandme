@@ -77,9 +77,9 @@ const pixels = (c) => c.getContext('2d').getImageData(0, 0, c.width, c.height).d
 function canvasFrom(rgba, W, H) { const c = document.createElement('canvas'); c.width = W; c.height = H; c.getContext('2d', { willReadFrequently: true }).putImageData(new ImageData(rgba, W, H), 0, 0); return c; }
 function scaled(from, long) { const k = long / Math.max(from.width, from.height), c = document.createElement('canvas'), g = (c.width = Math.round(from.width * k), c.height = Math.round(from.height * k), c.getContext('2d', { willReadFrequently: true })); g.imageSmoothingQuality = 'high'; g.drawImage(from, 0, 0, c.width, c.height); return c; }
 function turned(from, quarter) { if (!quarter) return from; const c = document.createElement('canvas'), odd = quarter % 2, g = (c.width = odd ? from.height : from.width, c.height = odd ? from.width : from.height, c.getContext('2d', { willReadFrequently: true })); g.translate(c.width / 2, c.height / 2); g.rotate((quarter * Math.PI) / 2); g.drawImage(from, -from.width / 2, -from.height / 2); return c; }
-/** A scan, a photo or a sheet with drawn letters: straight, the right way up, and with its words read. */
+/** A scan, a photo or a sheet with drawn letters: straight, the right way up, and with its words read. A picture was made straight as a whole when it was opened; doing it again on a part pulls it crooked. */
 async function legible(p, box) {
-  let pic = await p.draw(box, 2000); const straight = await ask('straighten', pic); if (straight) pic = canvasFrom(straight, pic.width, pic.height); let best = null;
+  let pic = await p.draw(box, 2000); const straight = p.image ? null : await ask('straighten', pic); if (straight) pic = canvasFrom(straight, pic.width, pic.height); let best = null;
   for (const quarter of [0, 1, 3]) {
     const way = turned(pic, quarter), { letters, sheet } = await ask('letters', way), words = await wordsOn(letters, way.width, way.height), n = named(words); if (!best || n > best.n + 2) best = { n, words, way, sheet }; if (n > 2 || !letters.some((v) => v < 250)) break;
   }

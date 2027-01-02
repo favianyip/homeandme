@@ -301,7 +301,7 @@ function sealOuter(wall, g, W, H, mm, strict) {
       for (let b = 0; b < B; b++) {
         if (!wall[a * da + b * db]) continue;
         const gap = b - end - 1;
-        if (end >= 0 && gap > px(350) && gap < px(4800)) {
+        if (end >= 0 && gap > px(350) && gap < px(7000)) {
           const from = end + 1 + Math.round(gap * 0.12), to = b - 1 - Math.round(gap * 0.12);
           const up = clearSide(a, from, to, -1), down = clearSide(a, from, to, 1);
           if (up || down) {
@@ -709,7 +709,7 @@ export function readPlan(rgba, W, H, { sqm = 90, words = [], trace = null } = {}
   }
   if (home) { const { mmPerPx: mm } = home, { drawn } = sheet(), tone = (x, y) => g2[Math.round(y) * W2 + Math.round(x)], at = (f) => (x, y) => f(x / mm + M, y / mm + M); const said = marks.length ? marks : printedRooms(words, mm), names = said.filter((m) => m.kind !== 'air').length > 3 && said.map((m) => ({ kind: m.kind, x: m.x * mm, y: m.y * mm }));
     if (names && !marks.length) { addNamedRooms(home, g2, W2, H2, M, mm, said); takeNames(home, names); splitNamedRooms(home, said.filter((m) => m.kind !== 'living'), mm, (x, y) => tone(x, y) < 170, M); }
-    freePassage(home); if (!marks.length) freeBalcony(home, at(drawn), at(tone)); soundDoors(home); oneDoorPerBath(home); if (names) doubtNames(home, names, marks.length > 0);
+    freePassage(home); if (!marks.length) freeBalcony(home, at(drawn), at(tone)); soundDoors(home); oneDoorPerBath(home); if (names) doubtNames(home, names, marks.length > 0, words.map((w) => ({ t: w.t, x: w.x * mm, y: w.y * mm })));
   }
   return home || { ok: false, reason: 'no-rooms' };
 }
