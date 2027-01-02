@@ -173,6 +173,11 @@ test('what is sent: the checks on the floor plan step and the enquiry itself', a
   assert.deepEqual(JSON.parse(sent[3].body).rooms, rooms);
   await S.send({ name: 'A', wa: '91234567', styleId: 'muji', styleName: 'Muji', themeNo: 3, themeName: 'Dining room', rooms }, null);
   assert.equal(JSON.parse(sent[4].body).rooms, undefined);
+  // the enquiry service loses every room of a request with a slanted wall, a wall shown straight or a word it does not know: the team is told in words instead
+  const lead5 = async (more) => { await S.send({ name: 'A', wa: '91234567', styleId: 'muji', styleName: 'Muji', themeNo: 3, themeName: 'Dining room', rooms: { ...rooms, ...more } }, file); return JSON.parse(sent.at(-1).body); };
+  const drawn = await lead5({ format: 'hnm-flat-v2', rooms: [{ ...rooms.rooms[0], bends: [{ wall: [[0, 900], [900, 0]], back: [[0, 0]] }] }] }); assert.equal(drawn.rooms, undefined); assert.match(drawn.notes, /confirmed a slanted or round wall in: living room\..*read them from the plan/);
+  const straight = await lead5({ straight: [{ room: 'r1', box: [0, 0, 9, 9], line: [[0, 9], [9, 0]] }] }); assert.equal(straight.rooms, undefined); assert.match(straight.notes, /chose to see straight in: living room/);
+  const said = await lead5({ joined: true, whole: true }); assert.deepEqual(said.rooms, rooms); assert.match(said.notes, /pieces of the drawing are one flat\..*these rooms are the whole flat/);
   // the service being down never throws: the page gets ok:false and offers WhatsApp
   sandbox.fetch = async () => { throw new Error('down'); };
   const down = await S.send({ name: 'A', wa: '91234567', styleName: 'Muji', themeNo: 1, themeName: 'Open living' }, null);

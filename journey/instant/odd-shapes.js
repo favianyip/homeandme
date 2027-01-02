@@ -56,13 +56,22 @@ function thickness(run, { rgba }, W, H, flat) {
   found.sort((a, b) => a - b); return found[6] - found[2] < 50 && found[4] > 60 && found[4] < 250 ? Math.round(found[4]) : 0;
 }
 
+/** What the wall behind this run is drawn as: 'wall' when it is filled, 'glass' when a thin line runs along the middle between its two faces, '' when that is not clear. thick in mm. */
+function drawnAs(run, { rgba }, W, H, mm, thick) {
+  const votes = { wall: 0, glass: 0, '': 0 }; for (let n = 2; n < 11; n++) {
+    const i = Math.round((run.length - 1) * (n / 12)), a = run[Math.max(0, i - 6)], b = run[Math.min(run.length - 1, i + 6)], c = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, deep = (thick || 130) / mm, seen = []; for (let d = 0; d <= deep; d += 0.5) { const x = Math.round(run[i][0] - ((b[1] - a[1]) / c) * d), y = Math.round(run[i][1] + ((b[0] - a[0]) / c) * d); seen.push(x >= 0 && y >= 0 && x < W && y < H && rgba[(y * W + x) * 4 + 1] < 175); }
+    const core = seen.slice(Math.round(seen.length * 0.2), Math.round(seen.length * 0.8)), dark = core.filter(Boolean).length, first = core.indexOf(false), last = core.lastIndexOf(false); votes[dark > core.length * 0.8 ? 'wall' : dark && core.slice(first, last).includes(true) ? 'glass' : '']++;
+  }
+  return votes.wall > 6 ? 'wall' : votes.glass > 6 ? 'glass' : '';
+}
+
 /** The corners of a run of points: no point of the run is further than `off` from the line through them. */
 function corners(run, off) {
   const a = run[0], b = run[run.length - 1], c = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; let far = 0, at = 0; run.forEach((q, i) => { const d = Math.abs((q[0] - a[0]) * (b[1] - a[1]) - (q[1] - a[1]) * (b[0] - a[0])) / c; if (d > far) { far = d; at = i; } });
   return far <= off || run.length < 3 ? [a, b] : [...corners(run.slice(0, at + 1), off).slice(0, -1), ...corners(run.slice(at), off)];
 }
 
-/** Slanted and round pieces of the outline of the flat: { box, line, thick } in mm. The line runs along the outer face of the wall; thick is how thick the wall is, 0 where that is not clear. */
+/** Slanted and round pieces of the outline of the flat: { box, line, thick, as } in mm. The line runs along the outer face of the wall; thick is how thick the wall is, 0 where that is not clear; as is 'wall', 'glass' or '', see drawnAs. */
 function slants(sheet, W, H, flat) {
   const mm = flat.mmPerPx, { out, ink } = sheet, drawn = within(ink, W, H, 2.5, 1, 1), fat = Math.max(1.5, 55 / mm), step = Math.max(4, Math.round(CHORD / mm)), found = [];
   // thin lines that stick out, such as measures, are shaved off; what is left and touches the rooms is the flat
@@ -76,7 +85,7 @@ function slants(sheet, W, H, flat) {
     const at = hit.indexOf(0); if (at < 0) continue; for (let i = 0, last = -1e9; i < n; i++) { const k = (at + i) % n; if (!hit[k]) continue; if (i - last > 1 && (i - last) * mm < BULGE) for (let m = last + 1; m < i; m++) hit[(at + m) % n] = 1; last = i; }   // the top of a bay runs straight
     for (let i = 0; i < n;) {
       if (!hit[(at + i) % n]) { i++; continue; } const run = []; while (i < n && hit[(at + i) % n]) run.push(pt(at + i++)); const a = run[0], b = run[run.length - 1]; if (Math.hypot(a[0] - b[0], a[1] - b[1]) * mm < LEAST || !solid(run, sheet, W, H, flat)) continue;
-      const xs = run.map((q) => q[0] * mm), ys = run.map((q) => q[1] * mm), box = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; if (Math.min(box[2] - box[0], box[3] - box[1]) > 220) found.push({ box: box.map(Math.round), line: corners(run, 22 / mm).map((q) => q.map((v) => Math.round(v * mm))), thick: thickness(run, sheet, W, H, flat) });
+      const xs = run.map((q) => q[0] * mm), ys = run.map((q) => q[1] * mm), box = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; if (Math.min(box[2] - box[0], box[3] - box[1]) > 220) { const thick = thickness(run, sheet, W, H, flat); found.push({ box: box.map(Math.round), line: corners(run, 22 / mm).map((q) => q.map((v) => Math.round(v * mm))), thick, as: drawnAs(run, sheet, W, H, mm, thick) }); }
     }
   }
   return found;
@@ -144,7 +153,7 @@ function joined(list) {
     if (got.some((q) => [0, 1].every((k) => Math.min(q.box[k + 2], b.box[k + 2]) > Math.max(q.box[k], b.box[k])))) continue;   // the inner and the outer face of one wall
     const o = got.find((q) => [0, 1].some((k) => { const m = 1 - k, gap = Math.max(q.box[k], b.box[k]) - Math.min(q.box[k + 2], b.box[k + 2]), same = Math.min(q.box[m + 2], b.box[m + 2]) - Math.max(q.box[m], b.box[m]); return gap < BULGE * 1.5 && same > 0.6 * Math.min(q.box[m + 2] - q.box[m], b.box[m + 2] - b.box[m]) && Math.max(q.box[m + 2] - q.box[m], b.box[m + 2] - b.box[m]) < 1100; }));
     if (!o) { got.push(b); continue; } const ends = (p, q) => Math.hypot(p.line[p.line.length - 1][0] - q.line[0][0], p.line[p.line.length - 1][1] - q.line[0][1]);
-    o.line = ends(o, b) < ends(b, o) ? [...o.line, ...b.line] : [...b.line, ...o.line]; o.box = [Math.min(o.box[0], b.box[0]), Math.min(o.box[1], b.box[1]), Math.max(o.box[2], b.box[2]), Math.max(o.box[3], b.box[3])];
+    o.line = ends(o, b) < ends(b, o) ? [...o.line, ...b.line] : [...b.line, ...o.line]; o.box = [Math.min(o.box[0], b.box[0]), Math.min(o.box[1], b.box[1]), Math.max(o.box[2], b.box[2]), Math.max(o.box[3], b.box[3])]; if (o.as !== b.as) o.as = '';
   }
   return got;
 }
