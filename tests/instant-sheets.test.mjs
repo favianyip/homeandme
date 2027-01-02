@@ -190,6 +190,13 @@ test('the door to the yard is found in its glass wall; where it is not, the cust
   assert.ok(Math.abs(o.from - 1000) < 60 && Math.abs(o.to - 1800) < 60 && !o.unsure, `${o.from} ${o.to}`); assert.equal(none.openings[0].unsure, true);
 });
 
+test('a plan read with a wrong size is read once more with the printed one, and the customer is still asked', () => {
+  const { flat, pic } = sample(5003), at = (x, y) => ({ x: x / pic.mmPerPx + pic.origin[0], y: y / pic.mmPerPx + pic.origin[1] }), area = (q) => (q[2] - q[0]) * (q[3] - q[1]) / 1e6;
+  const sizes = flat.rooms.filter((r) => !['living', 'hall'].includes(r.kind)).map((r) => { const [q] = r.rects; return { t: r.rects.reduce((n, o) => n + area(o), 0).toFixed(2), ...at((q[0] + q[2]) / 2, (q[1] + q[3]) / 2 + 300) }; });
+  const read = (second) => readPlan(pic.rgba, pic.W, pic.H, { sqm: flat.sqm * 1.5, words: [...pic.words, ...sizes], second }), kinds = (f) => f.rooms.map((r) => r.kind).sort(), f = read(false);
+  assert.deepEqual(kinds(f), kinds(flat)); assert.notDeepEqual(kinds(read(true)), kinds(flat)); assert.equal(f.sqm, flat.sqm * 1.5); assert.ok(f.printed.f > 0.78 && f.printed.f < 0.86);
+});
+
 test('a name on a dark timber floor is kept for the text reader, and the floor is not taken for ink', () => {
   const W = 400, H = 300, gray = new Uint8Array(W * H).fill(255), block = (x0, y0, x1, y1, v) => { for (let y = y0; y < y1; y++) gray.fill(v, y * W + x0, y * W + x1); };
   block(40, 40, 360, 260, 158); for (let n = 0; n < 7; n++) { block(120 + n * 9, 140, 122 + n * 9, 147, 60); block(120 + n * 9, 140, 126 + n * 9, 142, 60); }

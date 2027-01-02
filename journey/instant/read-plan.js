@@ -268,9 +268,19 @@ function wallMask(g, W, H, way, mm) {
   return { wall: m, ink };
 }
 
+/** All ink but the measures beside a plan: their long lines, and the ticks and numbers along them. Kept for each sheet, because every way to read it asks the same. */
+const drawnOn = new WeakMap();
+function drawnOnly(g, W, H, mm, paper) {
+  if (drawnOn.has(g)) return drawnOn.get(g);
+  const clean = withoutMeasures(g, W, H, mm), ink = new Uint8Array(W * H); for (let p = 0; p < ink.length; p++) ink[p] = clean[p] < paper - 30 ? 1 : 0;
+  const { lab, list } = pieces(ink, W, H); for (let p = 0; p < ink.length; p++) if (ink[p]) { const c = list[lab[p]]; if (Math.max(c.x1 - c.x0, c.y1 - c.y0) * mm < 450) ink[p] = 0; }
+  drawnOn.set(g, ink); return ink;
+}
+
 /** Paper outside the flat: what a wide disc can reach from the edge of the page without crossing any line. An empty room is not outside. */
-function openAir(wall, g, W, H, r, paper) {
-  const ink = new Uint8Array(W * H); for (let p = 0; p < ink.length; p++) ink[p] = wall[p] || g[p] < paper - 30 ? 1 : 0;
+function openAir(wall, g, W, H, mm, paper) {
+  const r = 640 / mm;
+  const drawn = drawnOnly(g, W, H, mm, paper), ink = new Uint8Array(W * H); for (let p = 0; p < ink.length; p++) ink[p] = wall[p] || drawn[p] ? 1 : 0;
   const tight = grow(ink, W, H, r), free = new Uint8Array(W * H), st = []; const go = (p) => { if (!free[p] && !tight[p]) { free[p] = 1; st.push(p); } };
   for (let x = 0; x < W; x++) { go(x); go((H - 1) * W + x); } for (let y = 0; y < H; y++) { go(y * W); go(y * W + W - 1); }
   while (st.length) { const p = st.pop(), x = p % W; if (x) go(p - 1); if (x < W - 1) go(p + 1); if (p >= W) go(p - W); if (p < W * (H - 1)) go(p + W); }
@@ -282,7 +292,7 @@ function openAir(wall, g, W, H, r, paper) {
 function sealOuter(wall, g, W, H, mm, strict) {
   const px = (v) => v / mm, sealed = new Uint8Array(W * H), out = wall.slice(), paper = paperTone(g, W, H);
   const band = Math.round(px(150)), near = Math.round(px(520)), far = Math.round(px(1500)), hop = Math.max(2, Math.round(px(45)));
-  const open = strict ? openAir(wall, g, W, H, px(640), paper) : null;
+  const open = strict ? openAir(wall, g, W, H, mm, paper) : null;
   for (const horiz of [true, false]) {
     const A = horiz ? H : W, B = horiz ? W : H, da = horiz ? W : 1, db = horiz ? 1 : W;   // steps across and along the wall run
     // running counts, made only for the lines that are asked about, so any stretch is counted in one step:
@@ -640,8 +650,8 @@ function rescale(flat, f) {
   for (const o of [...flat.openings, ...flat.windows]) for (const k of ['at', 'from', 'to']) o[k] = Math.round(o[k] * f);
 }
 
-/** Read a plan. rgba: the picture, W x H. sqm: the flat's floor area. words: [{t,x,y}] in the same pixels. */
-export function readPlan(rgba, W, H, { sqm = 90, words = [], trace = null } = {}) {
+/** Read a plan. rgba: the picture, W x H. sqm: the flat's floor area. words: [{t,x,y}] in the same pixels. second: this is the second look, with the size printed on the plan. */
+export function readPlan(rgba, W, H, { sqm = 90, words = [], trace = null, second = false } = {}) {
   const g = toGray(rgba, W, H);
   // white margin so the outside surrounds the plan even when it was cropped tight
   const M = Math.round(Math.max(W, H) * 0.09), W2 = W + 2 * M, H2 = H + 2 * M, g2 = new Uint8Array(W2 * H2).fill(paperTone(g, W, H));
@@ -650,7 +660,7 @@ export function readPlan(rgba, W, H, { sqm = 90, words = [], trace = null } = {}
   const seen = new Map(), wallsAt = (way, mm) => { const key = way.name + mm; if (!seen.has(key)) seen.set(key, wallMask(g2, W2, H2, way, mm).wall); return seen.get(key); };
   const gaps = new Map(), waysAt = (way, mm) => { const key = way.name + mm; if (!gaps.has(key)) gaps.set(key, findWays(wallsAt(way, mm), g2, W2, H2, mm)); return gaps.get(key); };
   // of several readings the one that makes the most sense as a home is kept
-  const name = (l) => { const got = l.filter((t) => t.rooms.length > 1).map((t) => (marks.length ? joinUnnamed(t, marks, M) : t)).map((t) => finish(t, g2, M, words, marks, rgba, W, H)).filter(Boolean); for (const f of got) { f.agrees = marks.length ? agreement(f, marks, f.mmPerPx) : 0; f.worth = f.likeness + f.score * 0.3 + f.agrees * 4 + (marks.length ? 0 : fitsNames(f) * NAME_WORTH); if (trace) trace(f); if (!home || f.worth > home.worth) home = f; } };
+  const name = (l) => { const got = l.filter((t) => t.rooms.length > 1).map((t) => (marks.length ? joinUnnamed(t, marks, M) : t)).map((t) => finish(t, g2, M, words, marks, rgba, W, H)).filter(Boolean); for (const f of got) { f.agrees = marks.length ? agreement(f, marks, f.mmPerPx) : 0; f.worth = f.likeness + f.score * 0.3 + (f.swung ? 0.6 : 0) + f.agrees * 4 + (marks.length ? 0 : fitsNames(f) * NAME_WORTH); if (trace) trace(f); if (!home || f.worth > home.worth) home = f; } };
   // on a coloured plan the names that could be read speak for the reading with a room of its own for each, and no room that is not named
   const fitsNames = (f) => { const said = printedRooms(words, f.mmPerPx); if (said.filter((m) => m.kind !== 'air').length < 4) return 0; const at = (r) => said.some((m) => m.kind !== 'air' && r.rects.some((q) => m.x * f.mmPerPx > q[0] - 60 && m.x * f.mmPerPx < q[2] + 60 && m.y * f.mmPerPx > q[1] - 60 && m.y * f.mmPerPx < q[3] + 60)); return agreement(f, said, f.mmPerPx) - f.rooms.filter((r) => r.kind !== 'hall' && !at(r)).length; };
   const marks = printed(words, rgba, W, H, sqm), names = marks.filter((m) => m.kind !== 'air').length, full = () => !marks.length || !!home && home.agrees >= names - (names < 6 ? 1 : 2);
@@ -726,6 +736,11 @@ export function readPlan(rgba, W, H, { sqm = 90, words = [], trace = null } = {}
     // sizes printed on the plan never win by themselves: where they say something else than what was read, the customer is asked
     const size = printedScale(home, words); if (size && (size.clash || Math.abs(size.f - 1) > 0.03)) home.printed = { f: +size.f.toFixed(4), by: size.by, clash: size.clash };
     for (const id of size ? size.odd : []) { const room = home.rooms.find((q) => q.id === id); room.unsure ||= 'area'; }
+    // what is a door and what a window goes by its size: with a wrong size the plan is read once more with the printed one. The customer is asked about the size all the same
+    const { printed: told } = home; if (told && !told.clash && !second && Math.abs(told.f - 1) > 0.06) {
+      const f = readPlan(rgba, W, H, { sqm: sqm * told.f ** 2, words, trace, second: true }), off = f.printed ? f.printed.f : 1;
+      if (f.ok && f.worth >= home.worth && !(f.printed && f.printed.clash)) { rescale(f, 1 / told.f); f.sqm = home.sqm; f.printed = { ...told, f: +(told.f * off).toFixed(4) }; for (const m of f.lost || []) { m.x = Math.round(m.x / told.f); m.y = Math.round(m.y / told.f); } return f; }
+    }
   }
   return home || { ok: false, reason: 'no-rooms' };
 }
@@ -837,13 +852,13 @@ function readFrontDoor(flat, r, g, M, mm) {
     for (const side of [-1, 1]) for (const o of [200, 350, 500]) {
       const room = roomAt(flat, dir === 'x' ? cx : cx + side * o, dir === 'x' ? cy + side * o : cy);
       // the main door goes through the full depth of the outer wall; a window or a meter cupboard sits in part of it
-      const deep = Math.min(w, h), s = (deep > 480 ? 0.3 : Math.min(deep, 420) / 420) + (room ? room.area / 60 : 0) + (sealed[(c.y0 + c.y1 >> 1) * W + (c.x0 + c.x1 >> 1)] === 2 ? 0.5 : 0) + (arc ? 0.9 : 0) - (pane ? 0.7 : 0) - (!arc && room && room.area < 5.5 ? 1 : 0); if (room && (!best || s > best.s)) best = { s, room, dir, cx, cy, len, id: pane ? -c.id : c.id };
+      const deep = Math.min(w, h), s = (deep > 480 ? 0.3 : Math.min(deep, 420) / 420) + (room ? room.area / 60 : 0) + (sealed[(c.y0 + c.y1 >> 1) * W + (c.x0 + c.x1 >> 1)] === 2 ? 0.5 : 0) + (arc ? 0.9 : 0) - (pane ? 0.7 : 0) - (!arc && room && room.area < 5.5 ? 1 : 0); if (room && (!best || s > best.s)) best = { s, arc, room, dir, cx, cy, len, id: pane ? -c.id : c.id };
     }
   }
   // a gap that is not the front door is a window
   for (let i = 0; i < sealed.length; i++) if (sealed[i] === 3 || (r.ways && sealed[i] === 2)) sealed[i] = best && lab[i] === best.id ? 2 : 1;
   if (best && best.id < 0) for (let i = 0; i < sealed.length; i++) if (maybe.lab[i] === -best.id) sealed[i] = 2;
-  if (best && !flat.openings.some((o) => o.a === 'out' || o.b === 'out')) flat.openings.push({ a: 'out', b: best.room.id, dir: best.dir, at: Math.round(best.dir === 'x' ? best.cy : best.cx), from: Math.round((best.dir === 'x' ? best.cx : best.cy) - best.len / 2), to: Math.round((best.dir === 'x' ? best.cx : best.cy) + best.len / 2) });
+  if (best && !flat.openings.some((o) => o.a === 'out' || o.b === 'out')) { flat.openings.push({ a: 'out', b: best.room.id, dir: best.dir, at: Math.round(best.dir === 'x' ? best.cy : best.cx), from: Math.round((best.dir === 'x' ? best.cx : best.cy) - best.len / 2), to: Math.round((best.dir === 'x' ? best.cx : best.cy) + best.len / 2) }); if (best.arc) flat.swung = true; }   // the swing of the main door was seen: such a reading is worth more
 }
 
 function readWindows(flat, r, g, M, mm) {
