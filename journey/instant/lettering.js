@@ -10,15 +10,21 @@ const SPELL = ['KITCHEN', 'LIVING', 'DINING', 'BEDROOM', 'BATH', 'MASTER', 'TOIL
 const away = (a, b) => { let row = Array.from({ length: b.length + 1 }, (_, j) => j); for (let i = 1; i <= a.length; i++) { const next = [i]; for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] !== b[j - 1])); row = next; } return row[b.length]; };
 /** A word as the text reader saw it, { text, confidence }, put right when it is nearly a room name. Empty when it is only noise. */
 export function spelled({ text, confidence }) {
-  const t = text.toUpperCase().replace(/[^A-Z]/g, ''); if (/^W+[CGE]+$/.test(t)) return 'WC'; if (/^(.?ATH|BAT?.?)$/.test(t) || /^.{0,3}H\s?\/$/i.test(text.trim())) return 'BATH'; if (/^MA[IL1]?N$/.test(t)) return 'MAIN'; if (/^BEDR/.test(t)) return 'BEDROOM';
+  const t = text.toUpperCase().replace(/[^A-Z]/g, ''); if (/^I?W+[CGE]+$/.test(t)) return 'WC'; if (/^(.?ATH|BAT?.?|A?THI|B?A?T?HI?WC)$/.test(t) || /^.{0,3}H\s?\/(WC)?$/i.test(text.trim())) return 'BATH'; if (/^MA(I|[IL1]?N)$/.test(t)) return 'MAIN'; if (/^BEDR/.test(t)) return 'BEDROOM'; if (/^(HOU|HOUS|.OUSE|HOLD|OLD)$/.test(t)) return 'HOUSEHOLD'; if (/^.?.?TCH/.test(t)) return 'KITCHEN';
   const part = t.length < 3 ? [] : SPELL.filter((n) => n !== 'MASTER' && t.length * 2 >= n.length && (n.startsWith(t) || n.endsWith(t))); if (part.length === 1) return part[0];   // a door or a wall hides the rest
   const near = t.length < 4 ? null : SPELL.map((n) => [away(t, n), n]).sort((a, b) => a[0] - b[0])[0];
   return near && near[0] <= near[1].length / 3.4 ? near[1] : confidence > 40 ? text : '';
 }
 
+/** How light the picture is around each dot: the average over r dots on every side. */
+function around(gray, W, H, r) {
+  const sum = new Float64Array((W + 1) * (H + 1)); for (let y = 0; y < H; y++) for (let x = 0, row = 0; x < W; x++) { row += gray[y * W + x]; sum[(y + 1) * (W + 1) + x + 1] = sum[y * (W + 1) + x + 1] + row; }
+  return (i) => { const x = i % W, y = (i / W) | 0, a = Math.max(0, x - r), b = Math.min(W, x + r + 1), c = Math.max(0, y - r), d = Math.min(H, y + r + 1); return (sum[d * (W + 1) + b] - sum[c * (W + 1) + b] - sum[d * (W + 1) + a] + sum[c * (W + 1) + a]) / ((b - a) * (d - c)); };
+}
+
 /** Grey picture, W x H, with only the letters left on white paper. A small solid block is not a letter but the end of a wall. */
 export function lettersOnly(gray, W, H) {
-  const long = Math.max(W, H), ink = new Uint8Array(W * H), out = new Uint8Array(W * H).fill(255); for (let i = 0; i < ink.length; i++) ink[i] = gray[i] < 165 ? 1 : 0;
+  const long = Math.max(W, H), ink = new Uint8Array(W * H), out = new Uint8Array(W * H).fill(255); const under = around(gray, W, H, Math.round(long * 0.008)); for (let i = 0; i < ink.length; i++) ink[i] = gray[i] < 105 || (gray[i] < 165 && gray[i] < under(i) * 0.85) ? 1 : 0;   // a dark timber floor is not ink
   // a short straight stroke between two lines that run along it is the broken line of a window
   const run = (x, y, dx, dy, n) => { for (let k = 0; k < n; k++) if (!ink[(y + k * dy) * W + x + k * dx]) return false; return true; }, deep = Math.round(long * 0.011);
   const pane = (c, w, h) => { const flat = w > h, [n, thin] = flat ? [w, h] : [h, w]; if (thin > long * 0.003 || n < thin * 3 || n < long * 0.006) return false; const beside = (side) => { for (let k = 2; k <= deep; k++) { const x = flat ? c.x0 : side < 0 ? c.x0 - k : c.x1 + k, y = flat ? (side < 0 ? c.y0 - k : c.y1 + k) : c.y0; if (x >= 0 && y >= 0 && x < W && y < H && run(x, y, flat ? 1 : 0, flat ? 0 : 1, n)) return true; } return false; }; return beside(-1) && beside(1); };
@@ -83,5 +89,10 @@ export async function readWords(reader, letters, W, H, picture) {
     const p = enlarge(letters, W, H, b, 12), { data } = await reader.recognize(await picture(p.gray, p.w, p.h), {}, { blocks: true, text: false });
     for (const w of (data.blocks || []).flatMap((q) => q.paragraphs.flatMap((o) => o.lines.flatMap((l) => l.words)))) { const t = spelled(w), x = (w.bbox.x0 + w.bbox.x1) / 4 + b.x - 12, y = (w.bbox.y0 + w.bbox.y1) / 4 + b.y - 12; if (NAMES.test(t) || t === 'SERVICE') found = [...found.filter((f) => Math.abs(f.x - x) >= near || Math.abs(f.y - y) >= near * 0.8), { t, x, y }]; }
   }
-  return found;
+  return bedrooms(found, near);
+}
+/** A door or a line hides part of BEDROOM: what is left of it counts, unless it ends another name, such as LIVING ROOM. */
+export function bedrooms(words, near) {
+  const part = (w) => /^(ROO|OOM|[BED]{1,3}ROO|[BED]{1,3}ROOM|D?R?OOM)$/i.test(w.t) && !/^ROOM$/i.test(w.t);
+  return words.map((w) => (part(w) && !words.some((o) => o !== w && NAMES.test(o.t) && !/MAIN|MASTER/i.test(o.t) && Math.abs(o.y - w.y) < near * 0.5 && Math.abs(o.x - w.x) < near * 9) ? { ...w, t: 'BEDROOM' } : w));
 }

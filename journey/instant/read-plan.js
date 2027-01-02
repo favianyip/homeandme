@@ -120,8 +120,8 @@ export function findPlans(rgba, W, H, { hard = false } = {}) {
   const g = toGray(rgba, W, H), size = (b) => b.w * b.h, inside = (a, b) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y)) / size(a);
   const grey = (i) => { const r = rgba[i * 4], v = rgba[i * 4 + 1], u = rgba[i * 4 + 2]; return g[i] < 185 && Math.max(r, v, u) - Math.min(r, v, u) < 30; }; // a wall, not a timber floor
   // two halves of one plan hang together by thin lines, such as a window; two plans side by side do not
-  let web = null; const linked = (halves, b) => {
-    web ||= pieces(grow(g.map((v) => (v < 200 ? 1 : 0)), W, H, 1.5), W, H).list.filter((c) => c && c.n > W).map((c) => ({ x: c.x0, y: c.y0, w: c.x1 - c.x0 + 1, h: c.y1 - c.y0 + 1 })).filter((c) => c.w < W * 0.95 || c.h < H * 0.95);
+  const webs = {}; const linked = (halves, b, ink = 200) => {
+    const web = webs[ink] ||= pieces(grow(g.map((v) => (v < ink ? 1 : 0)), W, H, 1.5), W, H).list.filter((c) => c && c.n > W).map((c) => ({ x: c.x0, y: c.y0, w: c.x1 - c.x0 + 1, h: c.y1 - c.y0 + 1 })).filter((c) => c.w < W * 0.95 || c.h < H * 0.95);
     return web.some((c) => inside(b, c) > 0.6 && halves.every((o) => inside(o, c) > 0.6));
   };
   // black walls first; then plans whose walls are partly grey, and sheets that draw a wall as two thin lines
@@ -132,6 +132,11 @@ export function findPlans(rgba, W, H, { hard = false } = {}) {
     if (covered || (mine.filter((o) => o.sure || size(o) > size(b) * 0.2).length > 1 && !linked(mine, b)) || (mine.some((o) => o.sure) && size(b) < 1.3 * Math.max(...mine.map(size)))) continue; // two plans side by side stay two
     if (only && (!mine.some((o) => o.sure) || size(b) < 1.5 * Math.max(...mine.map(size)) || !linked(mine, b))) continue;
     out = [...out.filter((o) => !mine.includes(o)), b];
+  }
+  // a window on one side and the main door on the other can part one flat in two: boxes that touch, on one piece of drawing, are one plan
+  if (hard === 'grow') for (let i = 0; i < out.length; i++) for (let j = i + 1; j < out.length; j++) {
+    const p = out[i], q = out[j], x = Math.min(p.x, q.x), y = Math.min(p.y, q.y), b = { x, y, w: Math.max(p.x + p.w, q.x + q.w) - x, h: Math.max(p.y + p.h, q.y + q.h) - y, score: p.score + q.score, sure: true };
+    if (p.sure && q.sure && inside({ x: p.x - W * 0.02, y: p.y - W * 0.02, w: p.w + W * 0.04, h: p.h + W * 0.04 }, q) > 0 && linked([p, q], b, 246)) { out = [...out.filter((o) => o !== p && o !== q), b]; i = -1; break; }
   }
   // a black and white sheet with one flat: what hangs together by its lines is the plan, a dark lift or chute on it is not
   if (hard === 'grow' && uncoloured(rgba)) {
