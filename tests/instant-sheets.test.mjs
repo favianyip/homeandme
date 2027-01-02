@@ -44,6 +44,8 @@ test('only marks of the size of letters are left for the text reader', () => {
   const W = 1000, H = 800, g = new Uint8Array(W * H).fill(255), box = (x0, y0, x1, y1) => { for (let y = y0; y < y1; y++) g.fill(0, y * W + x0, y * W + x1); };
   box(50, 50, 950, 60); box(300, 300, 302, 314); box(300, 307, 308, 309); box(308, 300, 310, 314);   // a wall and a letter H
   const out = lettersOnly(g, W, H); assert.equal(out[55 * W + 500], 255); assert.equal(out[305 * W + 301], 0);
+  box(500, 300, 600, 308); box(450, 302, 500, 303);   // a short wall with the leaf of a sliding door
+  assert.equal(lettersOnly(g, W, H)[304 * W + 550], 255);
 });
 
 test('invented sheets with printed names are read with their main door', () => {
@@ -141,11 +143,12 @@ test('letters on a coloured floor are painted over with that floor', () => {
   for (let y = 12; y < 26; y++) { letters[y * W + 20] = 0; rgba.set([0, 0, 0], (y * W + 20) * 4); } paintOver(rgba, letters, W, H); assert.deepEqual([...rgba.slice((18 * W + 20) * 4, (18 * W + 20) * 4 + 3)], [190, 160, 110]);
 });
 
-test('a name that was read names the room, asks about a room that is missing, and never swaps a shelter and a store', () => {
+test('a name that was read names the room, asks about a room that is missing, a printed shelter is no store, and a shelter printed as a store is asked about', () => {
   const flat = () => ({ sqm: 90, mmPerPx: 10, openings: [], windows: [], rooms: [room('r1', 'living', [0, 0, 5000, 5000]), room('r2', 'bedroom', [5000, 0, 8000, 3000]), room('r3', 'store', [5000, 3000, 7000, 5000]), room('r4', 'main', [0, 5000, 4000, 8000])] });
   const mark = (kind, x, y) => ({ kind, x, y }), said = [mark('living', 2500, 2500), mark('kitchen', 2500, 4500), mark('kitchen', 6000, 1000), mark('shelter', 6000, 4000), mark('bedroom', 2000, 6000), mark('bath', 9000, 1000)], f = flat();
-  takeNames(f, said); assert.deepEqual(f.rooms.map((r) => r.kind), ['living', 'kitchen', 'store', 'main']);
-  doubtNames(f, said, false); assert.deepEqual(f.lost.map((m) => m.kind), ['bath']); assert.deepEqual(f.rooms.map((r) => r.unsure), [undefined, undefined, 'other', undefined]);
+  takeNames(f, said); assert.deepEqual(f.rooms.map((r) => r.kind), ['living', 'kitchen', 'shelter', 'main']);
+  const thick = flat(); thick.rooms[2].kind = 'shelter'; const other = said.map((m) => (m.kind === 'shelter' ? { ...m, kind: 'store' } : m)); takeNames(thick, other); assert.equal(thick.rooms[2].kind, 'shelter'); doubtNames(thick, other, false); assert.equal(thick.rooms[2].unsure, 'other');
+  doubtNames(f, said, false); assert.deepEqual(f.lost.map((m) => m.kind), ['bath']); assert.deepEqual(f.rooms.map((r) => r.unsure), [undefined, undefined, undefined, undefined]);
 });
 
 test('a photo keeps the colour of a timber floor and the grey wall on it', () => {

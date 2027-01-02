@@ -739,7 +739,7 @@ export function readPlan(rgba, W, H, { sqm = 90, words = [], trace = null, secon
     // what is a door and what a window goes by its size: with a wrong size the plan is read once more with the printed one. The customer is asked about the size all the same
     const { printed: told } = home; if (told && !told.clash && !second && Math.abs(told.f - 1) > 0.06) {
       const f = readPlan(rgba, W, H, { sqm: sqm * told.f ** 2, words, trace, second: true }), off = f.printed ? f.printed.f : 1;
-      if (f.ok && f.worth >= home.worth && !(f.printed && f.printed.clash)) { rescale(f, 1 / told.f); f.sqm = home.sqm; f.printed = { ...told, f: +(told.f * off).toFixed(4) }; for (const m of f.lost || []) { m.x = Math.round(m.x / told.f); m.y = Math.round(m.y / told.f); } return f; }
+      if (f.ok && f.worth > home.worth - 1 && !(f.printed && f.printed.clash)) { rescale(f, 1 / told.f); f.sqm = home.sqm; f.printed = { ...told, f: +(told.f * off).toFixed(4) }; for (const m of f.lost || []) { m.x = Math.round(m.x / told.f); m.y = Math.round(m.y / told.f); } return f; }
     }
   }
   return home || { ok: false, reason: 'no-rooms' };

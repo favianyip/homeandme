@@ -87,10 +87,10 @@ export function question(flat, d) {
 /** Rooms whose name is only our guess: not printed on the plan where we could read it, and not yet confirmed by the customer. */
 export const guessed = (flat) => flat.rooms.filter((r) => !r.said && !r.sure);
 
-/** A plan whose rooms were found by their walls, with the names that could be read on it. A room with one name takes it: BEDROOM can be what was read of MAIN BEDROOM. Only a shelter and a store are never
- *  swapped without a question, because their walls say it too. */
+/** A plan whose rooms were found by their walls, with the names that could be read on it. A room with one name takes it: BEDROOM can be what was read of MAIN BEDROOM. Only a shelter
+ *  that is printed as a store is asked about, because its thick walls say it too. */
 export function takeNames(flat, marks) {
-  for (const r of flat.rooms) { const said = new Set(marks.filter((m) => m.kind !== 'air' && inside(r, m.x, m.y)).map((m) => m.kind)), [kind] = said; if (said.size === 1 && kind !== r.kind && !(kind === 'bedroom' && r.kind === 'main') && !(['shelter', 'store'].includes(kind) && ['shelter', 'store'].includes(r.kind))) r.kind = kind; }
+  for (const r of flat.rooms) { const said = new Set(marks.filter((m) => m.kind !== 'air' && inside(r, m.x, m.y)).map((m) => m.kind)), [kind] = said; if (said.size === 1 && kind !== r.kind && !(kind === 'bedroom' && r.kind === 'main') && !(kind === 'store' && r.kind === 'shelter')) r.kind = kind; }
 }
 
 /** A flat has one kitchen and one service yard. Where the plan prints that name in one room, another room without any name was named wrongly: beside the yard it is a bathroom, and a second kitchen is the way past it. */
