@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import vm from 'node:vm';
 
 import { printedArea } from '../journey/instant/area.js';
+import { readPlan } from '../journey/instant/read-plan.js';
 import { openWays, printedRooms, soundDoors, splitNamedRooms, yardDoors } from '../journey/instant/by-words.js';
 import { addRoom, linkRooms, missing, setMainDoor } from '../journey/instant/edit.js';
 import { doubtNames, oneOfEach, takeNames } from '../journey/instant/doubts.js';
