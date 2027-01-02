@@ -173,6 +173,15 @@ test('sizes printed on the plan are weighed against what was read, and never win
   const f = { ...flat(), printed: { f: 0.9, by: 'both', clash: false } }, d = doubts(f).find((q) => q.what === 'size'); assert.match(question(f, d).text, /about 81 square metres, not 100/); settle(f, d); assert.equal(f.sqm, 81); assert.equal(f.rooms[0].rects[0][2], 4500); assert.ok(!doubts(f).some((q) => q.what === 'size'));
 });
 
+test('a window is where its pane is drawn: a wall of two lines is none, and a piece of wall makes two of one', async () => {
+  const { onlyPanes } = await import('../journey/instant/read-plan.js'), rooms = [{ id: 'r1', kind: 'living', rects: [[0, 0, 8000, 5000]] }];
+  // walls of two lines all round, 100 mm deep; panes at the top from 500 to 2500 and 3000 to 5000, and on the left from 1000 to 3000
+  const pane = (x, y) => (y < 0 && ((x > 500 && x < 2500) || (x > 3000 && x < 5000))) || (x < 0 && y > 1000 && y < 3000);
+  const tone = (px, py) => { const x = px * 10, y = py * 10, d = Math.max(-x, x - 8000, -y, y - 5000); return Math.abs(d - 20) < 12 || Math.abs(d - 140) < 12 || (pane(x, y) && Math.abs(d - 80) < 12) ? 60 : 255; };
+  const w = (dir, at, out, from, to) => ({ room: 'r1', dir, at, out, from, to }), flat = { rooms, openings: [], windows: [w('x', 0, -1, 400, 5100), w('y', 0, -1, 900, 3100), w('y', 8000, 1, 1000, 4000)] };
+  onlyPanes(flat, tone, 0, 10); assert.equal(flat.windows.length, 3); for (const [i, from, to] of [[0, 500, 2500], [1, 3000, 5000], [2, 1000, 3000]]) assert.ok(Math.abs(flat.windows[i].from - from) < 80 && Math.abs(flat.windows[i].to - to) < 80, JSON.stringify(flat.windows[i]));
+});
+
 test('the door to the yard is found in its glass wall; where it is not, the customer is asked', () => {
   const room = (id, kind, x) => ({ id, kind, area: 7, rects: [[x, 0, x + 2000, 3000]] }), flat = () => ({ rooms: [room('r1', 'yard', 0), room('r2', 'kitchen', 2100)], windows: [], openings: [{ a: 'r1', b: 'r2', dir: 'y', at: 2050, from: 0, to: 3000 }] });
   // a bright pane between two thin lines at x 200..210, with a door from y 100 to 180

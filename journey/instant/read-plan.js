@@ -722,7 +722,7 @@ export function readPlan(rgba, W, H, { sqm = 90, words = [], trace = null } = {}
     const inRoom = (r, m) => r.rects.some((q) => m.x * mm > q[0] && m.x * mm < q[2] && m.y * mm > q[1] && m.y * mm < q[3]), printed = printedRooms(words, mm), wardrobe = (m) => m.kind === 'bath' && m.n < 2 && home.rooms.some((r) => inRoom(r, m) && printed.some((o) => ['main', 'bedroom'].includes(o.kind) && inRoom(r, o)));
     const said = marks.length ? marks : printed.filter((m) => !wardrobe(m)), names = said.filter((m) => m.kind !== 'air').length > 3 && said.map((m) => ({ kind: m.kind, x: m.x * mm, y: m.y * mm }));
     if (names && !marks.length) { addNamedRooms(home, g2, W2, H2, M, mm, said); takeNames(home, names); splitNamedRooms(home, home.rooms.some((r) => r.kind === 'kitchen') ? said.filter((m) => m.kind !== 'living') : said, mm, (x, y) => tone(x, y) < 170, M, tone); oneOfEach(home, names); } else if (names) takeNames(home, names);
-    freePassage(home); if (!marks.length) { freeBalcony(home, at(drawn), at(tone)); yardDoors(home, tone, M, mm); } soundDoors(home); oneDoorPerBath(home); openWays(home, sheet(), W2, H2, M, mm); if (names) doubtNames(home, names, marks.length > 0, words.map((w) => ({ t: w.t, x: w.x * mm, y: w.y * mm })));
+    freePassage(home); if (!marks.length) { freeBalcony(home, at(drawn), at(tone)); yardDoors(home, tone, M, mm); } soundDoors(home); oneDoorPerBath(home); onlyPanes(home, tone, M, mm); openWays(home, sheet(), W2, H2, M, mm); if (names) doubtNames(home, names, marks.length > 0, words.map((w) => ({ t: w.t, x: w.x * mm, y: w.y * mm })));
     // sizes printed on the plan never win by themselves: where they say something else than what was read, the customer is asked
     const size = printedScale(home, words); if (size && (size.clash || Math.abs(size.f - 1) > 0.03)) home.printed = { f: +size.f.toFixed(4), by: size.by, clash: size.clash };
     for (const id of size ? size.odd : []) { const room = home.rooms.find((q) => q.id === id); room.unsure ||= 'area'; }
@@ -875,6 +875,24 @@ function readWindows(flat, r, g, M, mm) {
     marks.forEach((v, i) => { if (v) { if (from < 0) from = i; miss = 0; } else if (from >= 0 && ++miss > 3) done(i + 1); });
     done(marks.length);
   }
+}
+
+/** Across a window the sheet shows more lines than across the wall beside it: its pane. Where most windows show that, each one ends where its pane ends, two
+ *  with a piece of wall between them are two, and a stretch without a pane is a wall drawn as two lines. tone: how light the picture is at a dot. */
+export function onlyPanes(flat, tone, M, mm) {
+  const step = 60, lines = (e, t) => {
+    let n = 0, top = 255, dip = 255; for (let o = -60; o <= 260; o += mm / 2) { const at = (e.at + e.out * o) / mm + M, v = e.dir === 'x' ? tone(t / mm + M, at) : tone(at, t / mm + M); if (dip < 255 && v > dip + 15) { n++; dip = 255; top = v; } else if (v < top - 15 && v < 225) dip = Math.min(dip, v); else top = Math.max(top, v); }
+    return n;
+  };
+  const near = (o, e, t) => o.dir === e.dir && Math.abs(o.at - e.at) < 450 && t > o.from - 150 && t < o.to + 150, usual = [0, 0, 0, 0, 0, 0, 0, 0];
+  for (const r of flat.rooms) for (const e of edgesOf(r.rects)) for (let t = e.from + 100; t < e.to - 100; t += step) { const [x, y] = e.dir === 'x' ? [t, e.at + e.out * 600] : [e.at + e.out * 600, t]; if (!roomAt(flat, x, y) && ![...flat.openings, ...flat.windows].some((o) => near(o, e, t))) usual[Math.min(7, lines(e, t))]++; }
+  const wall = usual[3] > usual[1] + usual[2] ? 3 : usual[2] > usual[1] * 0.35 ? 2 : 1, seen = flat.windows.map((w) => { const all = []; for (let t = w.from + step / 2; t < w.to; t += step) all.push([t, lines(w, t)]); return { w, all, much: all.filter(([, n]) => n > wall).length / all.length }; });
+  const clear = seen.filter((q) => q.much > 0.5); if (wall > 2 || clear.length < 2) return;
+  flat.windows = seen.flatMap(({ w, all, much }) => {
+    if (much <= 0.5) return wall === 2 && all.filter(([, n]) => n === wall).length > all.length * 0.8 ? [] : [w];
+    const runs = []; for (const [t, n] of all) if (n > wall) { const run = runs[runs.length - 1]; if (run && t - run[1] < 200) run[1] = t; else runs.push([t, t]); }
+    return runs.filter(([a, b]) => b - a >= 400).map(([a, b]) => ({ ...w, from: Math.round(Math.max(w.from, a - step / 2)), to: Math.round(Math.min(w.to, b + step / 2)) }));
+  });
 }
 
 /** How much of a room's outline is thick structural wall: the household shelter is thick all round. flat.walls: the usual thickness of a wall in mm. */
