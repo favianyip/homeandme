@@ -95,3 +95,12 @@ test('the question about a slanted or round wall: drawn as it is, or shown strai
   const h = plainFlat(t.seed); h.bent = [{ box: [-9e4, -9e4, -8e4, -8e4], line: [[-9e4, -8e4], [-8e4, -9e4]] }]; const o = question(h, doubts(h)[0]); assert.equal(o.yes, 'Show it straight'); assert.ok(!o.no && o.team); settle(h, doubts(h)[0]); assert.equal(h.straight.length, 1); assert.ok(!bent(h));
 });
 test('every room of a right-angled flat has a closed outline to draw', () => { for (let k = 6000; k < 6060; k++) for (const r of plainFlat(k).rooms) assert.ok(outlineOf(r), `${k} ${r.id}`); });
+
+test('a slanted wall drawn as glass gets a window over its full length, also where the reader saw only a part of it', () => {
+  const r = { id: 'r1', kind: 'main', area: 12, rects: [[0, 0, 4000, 3000]] }, part = { room: 'r1', dir: 'y', at: 0, from: 700, to: 1200, out: -1 };
+  for (const as of ['glass', 'wall', '']) {
+    const f = { format: 'hnm-flat-v1', rooms: [copy(r)], openings: [], windows: [{ ...part }] }; assert.ok(drawBent(f, { line: [[-106, 1394], [1394, -106]], thick: 150, as }));
+    const on = f.windows.filter((w) => w.path), long = (w) => Math.hypot(w.path.at(-1)[0] - w.path[0][0], w.path.at(-1)[1] - w.path[0][1]);
+    assert.equal(on.length, as === 'wall' ? 0 : 1); if (as === 'glass') assert.ok(long(on[0]) > 1500 && !on[0].unsure, `${long(on[0])} mm`); if (as === '') assert.ok(on[0].unsure);
+  }
+});
