@@ -2,6 +2,9 @@
 // Metres, Y up: plan x is X, plan y is Z. A piece with turn 0 looks along +Z.
 import { BoxGeometry, BufferAttribute, CylinderGeometry, Group, IcosahedronGeometry, LatheGeometry, Matrix4, Mesh, PlaneGeometry, RoundedBoxGeometry, SphereGeometry, TorusGeometry, Vector2, mergeGeometries } from './vendor/three.js';
 import { edgesOf } from './read-plan.js';
+import { onFloor, outward, patches, steps, wallEdges } from './bends.js';
+import { band } from './bent-walls.js';
+import { boxAround, far, mix, nearest, triangles } from './shapes.js';
 import { CEILING, DOOR, buildWalls } from './layout.js';
 import { dice } from './finishes.js';
 
@@ -128,7 +131,7 @@ const PIECES = {
   shelf(s, p) { const [w, d, h] = [p.w * M, p.d * M, p.h * M], R = dice(p.x); for (const e of [-1, 1]) s.box('wood', 0.022, h, d, e * (w / 2 - 0.011), 0, 0); for (let y = 0.1; y < h; y += 0.42) { s.box('wood', w - 0.04, 0.022, d, 0, y, 0); let x = -w / 2 + 0.06; while (x < w / 2 - 0.3) { const k = 0.12 + R() * 0.16; if (y + 0.35 < h) s.soft(['book2', 'book3', 'wood', 'book1'][Math.floor(R() * 4)], k, 0.14 + R() * 0.12, d * 0.7, x + k / 2, y + 0.022, 0, 0.01); x += k + 0.05; } } },
   curtain(s, p) { // floor to ceiling: a sheer across the window, a drape at each end, and a hidden strip of light behind the pelmet
     const w = p.w * M, h = p.h * M - 0.012, one = Math.min(0.5, w * 0.18), fold = (mat, wide, x, z, deep, turns) => { const g = new PlaneGeometry(wide, h, Math.min(400, Math.ceil(wide * 90)), 1), a = g.attributes.position; for (let i = 0; i < a.count; i++) { const k = a.getX(i); a.setZ(i, Math.sin(k * turns) * deep + Math.sin(k * turns * 0.41) * deep * 0.35); } g.computeVertexNormals(); s.put(mat, g, x, h / 2 + 0.006, z); };
-    fold('sheer', w - 0.04, 0, -0.018, 0.011, 58); for (const e of [-1, 1]) fold('curtain', one, e * (w / 2 - one / 2), 0.03, 0.022, 75);
+    fold('sheer', w - 0.04, 0, -0.018, 0.011, 58); for (const e of p.drapes || [-1, 1]) fold('curtain', one, e * (w / 2 - one / 2), 0.03, 0.022, 75);
     s.box('white', w, 0.12, 0.014, 0, TOP - 0.121, 0.066).box('glow', w - 0.06, 0.008, 0.012, 0, TOP - 0.03, 0.05);
   },
   'art-panel'(s, p, look) { // a quiet wall finish with one round picture, washed by a hidden strip above
@@ -148,8 +151,32 @@ function clearRuns(flat, room, e, z0, z1) {
 const thick = 9;
 function line(s, mat, e, [a, b], z0, z1, t = thick) { const m = (a + b) / 2, at = e.at - e.out * t / 2; s.box(mat, e.dir === 'x' ? (b - a) * M : t * M, (z1 - z0) * M, e.dir === 'x' ? t * M : (b - a) * M, (e.dir === 'x' ? m : at) * M, z0 * M, (e.dir === 'x' ? at : m) * M, { world: true, long: 1 }); }
 const rect = (s, mat, q, z0, z1, more) => s.box(mat, (q[2] - q[0]) * M, (z1 - z0) * M, (q[3] - q[1]) * M, ((q[0] + q[2]) / 2) * M, z0 * M, ((q[1] + q[3]) / 2) * M, more);
+/** A floor or ceiling of any shape, from triangles in the plan. */
+function sheet(list, y, up) { const v = []; for (const t of list) { const s = (t[1][0] - t[0][0]) * (t[2][1] - t[0][1]) - (t[1][1] - t[0][1]) * (t[2][0] - t[0][0]); for (const p of (s > 0) === up ? [t[0], t[2], t[1]] : t) v.push(p[0] * M, y, p[1] * M); } return solidOf(v); }
+function solidOf(v) { const g = new PlaneGeometry(1, 1).toNonIndexed(); g.setAttribute('position', new BufferAttribute(new Float32Array(v), 3)); g.deleteAttribute('uv'); g.computeVertexNormals(); return g; }
+/** A piece of wall that is not a box. */
+function prism(pts, z0, z1) {
+  const v = [], [a, b] = [z0 * M, z1 * M], way = pts.reduce((t, p, i) => { const q = pts[(i + 1) % pts.length]; return t + p[0] * q[1] - q[0] * p[1]; }, 0) > 0, l = way ? pts : pts.slice().reverse(), at = (p, y) => [p[0] * M, y, p[1] * M];
+  l.forEach((p, i) => { const q = l[(i + 1) % l.length]; v.push(...at(p, a), ...at(p, b), ...at(q, b), ...at(p, a), ...at(q, b), ...at(q, a)); if (i > 1) v.push(...at(l[0], b), ...at(p, b), ...at(l[i - 1], b), ...at(l[0], a), ...at(l[i - 1], a), ...at(p, a)); }); return solidOf(v);
+}
+/** The clear stretches of one step of a slanted or round wall, leaving out its doors and windows: [[from, to], ...] in mm from a. */
+function clearSteps(flat, room, a, b, z0, z1) {
+  const l = far(a, b), holes = []; for (const o of [...(z0 < DOOR ? flat.openings : []), ...flat.windows.filter((w) => z0 < (w.head || 2350) && z1 > (w.sill || 900))]) if (o.path && [o.a, o.b, o.room].includes(room.id)) for (const [p, q] of steps(o)) { const s = [p, q].map((e) => nearest(a, b, e)), m = nearest(p, q, mix(a, b, (s[0].at + s[1].at) / 2)); if (m.far < 260 && Math.abs(s[0].at - s[1].at) * l > 5) { const k = o.room ? 0 : 45; holes.push([Math.min(s[0].at, s[1].at) * l - k, Math.max(s[0].at, s[1].at) * l + k]); } }
+  let runs = [[0, l]]; for (const [m, n] of holes) runs = runs.flatMap(([p, q]) => (n <= p || m >= q ? [[p, q]] : [[p, m], [n, q]].filter(([c, d]) => d - c > 5))); return runs;
+}
+/** Skirting or tiles on one step of a slanted or round wall. */
+function lineOn(s, mat, room, a, b, [from, to], z0, z1, t = thick) { const l = far(a, b), n = outward(room, a, b), m = mix(a, b, (from + to) / 2 / l); s.at({ x: m[0] - (n[0] * t) / 2, y: m[1] - (n[1] * t) / 2, turn: turnOf([-n[0], -n[1]]) }).box(mat, (to - from) * M, (z1 - z0) * M, t * M, 0, z0 * M, 0, { long: 1 }); }
+const turnOf = (n) => (Math.atan2(n[0], n[1]) * 180) / Math.PI;
 /** Floor pictures run on from room to room. */
 function floor(s, mat, q) { const w = (q[2] - q[0]) * M, d = (q[3] - q[1]) * M, g = new PlaneGeometry(w, d); g.rotateX(-Math.PI / 2); g.translate(((q[0] + q[2]) / 2) * M, 0, ((q[1] + q[3]) / 2) * M); s.put(mat, g, 0, 0, 0, { world: true, long: 2 }); }
+
+/** Where a door in a slanted wall stands: its middle and turn, its width, its floor, and the side a room is on. */
+function doorway(flat, o) {
+  const room = flat.rooms.find((r) => r.id === o.a) || flat.rooms.find((r) => r.id === o.b), [a, b] = [o.path[0], o.path.at(-1)], n = outward(room, a, b), m = mix(a, b, 0.5), mid = (o.reach[1] - o.reach[0]) / 2, x = m[0] + n[0] * mid, y = m[1] + n[1] * mid, face = (b[0] - a[0]) * n[1] - (b[1] - a[1]) * n[0] > 0 ? n : [-n[0], -n[1]];
+  return { x, y, turn: turnOf(face), w: far(a, b), quad: band(room, [a, b], o.reach[0], o.reach[1]).flatMap(triangles), side: (r) => ([100, 200, 300].some((d) => onFloor(r, x + face[0] * (d + mid), y + face[1] * (d + mid))) ? 1 : -1) };
+}
+/** A window in a bend as flat panes, one for every step of the wall. */
+function panes(flat, w) { const room = flat.rooms.find((r) => r.id === w.room), all = steps(w); return all.map(([a, b]) => { const n = outward(room, a, b), m = mix(a, b, 0.5); return { ...w, len: far(a, b), wide: all.length > 1 ? 0.5 : 2.6, at3: { x: m[0] + n[0] * 60, y: m[1] + n[1] * 60, turn: turnOf([-n[0], -n[1]]) } }; }); }
 
 /**
  * Build the whole flat. Returns { group, ceiling, outside, lamps, box }.
@@ -157,40 +184,43 @@ function floor(s, mat, q) { const w = (q[2] - q[0]) * M, d = (q[3] - q[1]) * M, 
  */
 export function buildModel(flat, items, look, materials) {
   const s = new Shop(), up = new Shop(), sky = new Shop(), home = { x: 0, y: 0, turn: 0 }; s.at(home); up.at(home); sky.at(home);
-  for (const b of buildWalls(flat)) { rect(s, 'wall', b, b[4], b[5]); if (b[5] === CEILING) { const g = new PlaneGeometry((b[2] - b[0]) * M, (b[3] - b[1]) * M); g.rotateX(-Math.PI / 2); s.put('cut', g, ((b[0] + b[2]) / 2) * M, TOP + 0.001, ((b[1] + b[3]) / 2) * M); } }
+  for (const b of buildWalls(flat)) { if (b[7]) { s.put('wall', prism(b[7], b[4], b[5]), 0, 0, 0, { world: true }); if (b[5] === CEILING) s.put('cut', sheet(triangles(b[7]), TOP + 0.001, true), 0, 0, 0, { world: true }); continue; } rect(s, 'wall', b, b[4], b[5]); if (b[5] === CEILING) { const g = new PlaneGeometry((b[2] - b[0]) * M, (b[3] - b[1]) * M); g.rotateX(-Math.PI / 2); s.put('cut', g, ((b[0] + b[2]) / 2) * M, TOP + 0.001, ((b[1] + b[3]) / 2) * M); } }
   for (const room of flat.rooms) {
-    const wet = room.kind === 'bath', tiled = ['kitchen', 'yard', 'store', 'shelter', 'balcony'].includes(room.kind), edges = edgesOf(room.rects);
+    const wet = room.kind === 'bath', tiled = ['kitchen', 'yard', 'store', 'shelter', 'balcony'].includes(room.kind), edges = wallEdges(room), ground = wet ? 'bathfloor' : tiled ? 'wetfloor' : 'floor';
+    for (const p of patches(room)) { const t = triangles(p); s.put(ground, sheet(t, 0, true), 0, 0, 0, { world: true, long: 2 }); up.put('ceiling', sheet(t, TOP - 0.002, false), 0, 0, 0, { world: true }); }
+    for (const b of room.bends || []) for (const [i, q] of b.wall.slice(1).entries()) { const p = b.wall[i]; if (wet) { for (const [z0, z1] of [[0, 1400], [1400, DOOR], [DOOR, CEILING - 1]]) for (const run of clearSteps(flat, room, p, q, z0 + 1, z1)) lineOn(s, 'bath', room, p, q, run, z0, z1); } else if (room.kind !== 'shelter' && room.kind !== 'store') for (const run of clearSteps(flat, room, p, q, 0, 70)) lineOn(s, 'trim', room, p, q, run, 0, 70, 12); }
+    if (room.bends) s.at(home);
     for (const q of room.rects) {
-      floor(s, wet ? 'bathfloor' : tiled ? 'wetfloor' : 'floor', q); const g = new PlaneGeometry((q[2] - q[0]) * M, (q[3] - q[1]) * M); g.rotateX(Math.PI / 2); up.put('ceiling', g, ((q[0] + q[2]) / 2) * M, TOP - 0.002, ((q[1] + q[3]) / 2) * M);
+      floor(s, ground, q); const g = new PlaneGeometry((q[2] - q[0]) * M, (q[3] - q[1]) * M); g.rotateX(Math.PI / 2); up.put('ceiling', g, ((q[0] + q[2]) / 2) * M, TOP - 0.002, ((q[1] + q[3]) / 2) * M);
       const nx = Math.max(1, Math.round((q[2] - q[0]) / 1700)), ny = Math.max(1, Math.round((q[3] - q[1]) / 1700)); if (q[2] - q[0] > 900 && q[3] - q[1] > 900) for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) { const x = q[0] + ((i + 0.5) * (q[2] - q[0])) / nx, y = q[1] + ((j + 0.5) * (q[3] - q[1])) / ny; up.rod('white', 0.05, 0.008, x * M, TOP - 0.01, y * M, 0.05, 24).rod('glow', 0.036, 0.006, x * M, TOP - 0.013, y * M, 0.036, 24); }
     }
     for (const e of edges) { if (wet) { for (const [z0, z1] of [[0, 1400], [1400, DOOR], [DOOR, CEILING - 1]]) for (const run of clearRuns(flat, room, e, z0 + 1, z1)) line(s, 'bath', e, run, z0, z1); } else if (room.kind !== 'shelter' && room.kind !== 'store') for (const run of clearRuns(flat, room, e, 0, 70)) line(s, 'trim', e, run, 0, 70, 12); }
   }
   for (const o of flat.openings) {
     if (!o.gap) continue; const [a, b] = o.gap, deep = b - a, kinds = [o.a, o.b].map((id) => (flat.rooms.find((r) => r.id === id) || { kind: 'out' }).kind), box = o.dir === 'x' ? [o.from, a, o.to, b] : [a, o.from, b, o.to];
-    floor(s, 'floor', box); if (o.wide || o.to - o.from > 1500) continue;
-    const w = (o.to - o.from) * M, t = deep * M, frame = kinds.includes('out') ? 'wood' : 'trim'; s.at({ x: (box[0] + box[2]) / 2, y: (box[1] + box[3]) / 2, turn: o.dir === 'x' ? 0 : 90 });
+    const slant = o.path && doorway(flat, o); if (slant) s.put('floor', sheet(slant.quad, 0, true), 0, 0, 0, { world: true, long: 2 }); else floor(s, 'floor', box); if (o.wide || o.to - o.from > 1500) continue;
+    const w = (slant ? slant.w : o.to - o.from) * M, t = deep * M, frame = kinds.includes('out') ? 'wood' : 'trim'; s.at(slant || { x: (box[0] + box[2]) / 2, y: (box[1] + box[3]) / 2, turn: o.dir === 'x' ? 0 : 90 });
     for (const e of [-1, 1]) s.box(frame, 0.035, DOOR * M, t + 0.03, e * (w / 2 - 0.0175), 0, 0); s.box(frame, w, 0.035, t + 0.03, 0, DOOR * M - 0.035, 0);
     const shut = kinds.some((k) => ['out', 'bath', 'shelter', 'store'].includes(k)), leaf = kinds.includes('out') ? 'wood' : 'trim', lw = w - 0.075; 
     if (shut) s.box(leaf, lw, DOOR * M - 0.045, 0.04, 0, 0.006, 0, { long: 1 }).rod('metal', 0.011, 0.12, lw / 2 - 0.1, 1, 0.045, 0.011, 12, { rz: 1.5708 }).rod('metal', 0.011, 0.12, lw / 2 - 0.1, 1, -0.045, 0.011, 12, { rz: 1.5708 });
     else { // opens into the private side, and stops short of the wall
       const inner = flat.rooms.find((r) => (r.id === o.a || r.id === o.b) && !['living', 'hall'].includes(r.kind)); if (!inner) { s.at(home); continue; }
-      const cy = inner.rects.reduce((v, q) => v + (o.dir === 'x' ? q[1] + q[3] : q[0] + q[2]) / 2, 0) / inner.rects.length, side = Math.sign(cy - (a + b) / 2) || 1, z = side * (t / 2 + lw / 2);
+      const cy = inner.rects.reduce((v, q) => v + (o.dir === 'x' ? q[1] + q[3] : q[0] + q[2]) / 2, 0) / inner.rects.length, side = slant ? slant.side(inner) : Math.sign(cy - (a + b) / 2) || 1, z = side * (t / 2 + lw / 2);
       const near = (at) => Math.min(...edgesOf(inner.rects).filter((e) => e.dir !== o.dir).map((e) => Math.abs(e.at - at))), end = (near(o.from) < near(o.to) ? -1 : 1) * (o.dir === 'x' ? 1 : -1), x = end * (w / 2 - 0.05);
       s.box(leaf, 0.04, DOOR * M - 0.045, lw, x, 0.006, z, { long: 1 }).rod('metal', 0.011, 0.12, x - end * 0.045, 1, side * (t / 2 + lw - 0.12), 0.011, 12, { rx: 1.5708 });
     }
     s.at(home);
   }
-  for (const w of flat.windows) {
-    const len = (w.to - w.from) * M, z0 = (w.sill || 900) * M, h = ((w.head || 2350) - (w.sill || 900)) * M, deep = Math.max(80, w.depth || 110) * M, at = w.at + w.out * 60, p = { x: w.dir === 'x' ? (w.from + w.to) / 2 : at, y: w.dir === 'x' ? at : (w.from + w.to) / 2, turn: w.dir === 'x' ? (w.out > 0 ? 180 : 0) : w.out > 0 ? 270 : 90 }, f = 0.045, n = Math.max(1, Math.round(len / 0.75));
+  for (const o of flat.windows) for (const w of o.path ? panes(flat, o) : [o]) {
+    const len = (w.at3 ? w.len : w.to - w.from) * M, z0 = (w.sill || 900) * M, h = ((w.head || 2350) - (w.sill || 900)) * M, deep = Math.max(80, w.depth || 110) * M, at = w.at + w.out * 60, p = w.at3 || { x: w.dir === 'x' ? (w.from + w.to) / 2 : at, y: w.dir === 'x' ? at : (w.from + w.to) / 2, turn: w.dir === 'x' ? (w.out > 0 ? 180 : 0) : w.out > 0 ? 270 : 90 }, f = 0.045, n = Math.max(1, Math.round(len / 0.75));
     s.at(p).box('black', len, f, 0.05, 0, z0, 0).box('black', len, f, 0.05, 0, z0 + h - f, 0); for (let i = 0; i <= n; i++) s.box('black', i % n ? 0.03 : f, h, 0.05, -len / 2 + (i * len) / n + (i === 0 ? f / 2 : i === n ? -f / 2 : 0), z0, 0);
     s.box('glass', len - 0.05, h - 0.06, 0.006, 0, z0 + 0.03, 0).box('top', len, 0.02, deep * 0.5 + 0.03, 0, z0 - 0.02, 0.05);
-    const g = new PlaneGeometry(len + 2.6, 3.4), uv = g.attributes.uv.clone(); sky.at(p).put('sky', g, 0, 1.55, -deep - 0.75); const last = sky.bins.get('sky').at(-1); const src = g.index ? g.toNonIndexed().attributes.uv : uv; last.setAttribute('uv', new BufferAttribute(new Float32Array(src.array), 2));
+    const g = new PlaneGeometry(len + (w.wide ?? 2.6), 3.4), uv = g.attributes.uv.clone(); sky.at(p).put('sky', g, 0, 1.55, -deep - 0.75); const last = sky.bins.get('sky').at(-1); const src = g.index ? g.toNonIndexed().attributes.uv : uv; last.setAttribute('uv', new BufferAttribute(new Float32Array(src.array), 2));
   }
   s.at(home); const lamps = [];
   for (const p of items) { const make = PIECES[p.type]; if (!make) throw new Error('No model for ' + p.type); s.at(p); s.lamp = null; make(s, p, look); if (s.lamp) for (const [x, y, z] of s.lamp) { const a = (p.turn * Math.PI) / 180; lamps.push({ room: p.room, big: p.type === 'pendant', x: p.x * M + x * Math.cos(a) + z * Math.sin(a), y, z: p.y * M - x * Math.sin(a) + z * Math.cos(a) }); } }
   const group = new Group(), ceiling = new Group(), outside = new Group(); group.add(...s.meshes(materials)); ceiling.add(...up.meshes(materials)); outside.add(...sky.meshes(materials)); group.add(ceiling, outside);
-  const all = flat.rooms.flatMap((r) => r.rects), box = [Math.min(...all.map((q) => q[0])) * M, Math.min(...all.map((q) => q[1])) * M, Math.max(...all.map((q) => q[2])) * M, Math.max(...all.map((q) => q[3])) * M];
+  const all = flat.rooms.flatMap((r) => [...r.rects, ...patches(r).map(boxAround)]), box = [Math.min(...all.map((q) => q[0])) * M, Math.min(...all.map((q) => q[1])) * M, Math.max(...all.map((q) => q[2])) * M, Math.max(...all.map((q) => q[3])) * M];
   return { group, ceiling, outside, lamps, box };
 }
 export const PIECE_NAMES = Object.keys(PIECES);

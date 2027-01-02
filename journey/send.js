@@ -78,11 +78,35 @@ window.HNM_SEND = (function () {
     catch (e) { return ''; }
   }
 
+  // The enquiry service takes rooms with straight walls only, and throws all rooms of a request away when it meets anything else, without
+  // telling (shown on a private copy, 2 Jan 2027). So rooms with a slanted or round wall stay here: a designer draws them from the plan, the
+  // customer is told on the check page, and words tell the team what the customer said, also when they asked for our designer instead (asked:
+  // what the page was asking then). answers: the same in fixed words, never the customer's own, so the team's board can show them.
+  // Gives { rooms, designer, words, chose, answers }.
+  var ASKED = { bent: 'The plan has a slanted or round wall.', part: 'The page had asked if the rooms are the whole flat.', notWhole: 'Customer says the rooms we read are not the whole flat.' };
+  function carried(rooms, asked) {
+    if (!rooms) return { rooms: null, designer: true, chose: '', words: asked ? ' Customer asked our designer to read the rooms. ' + (ASKED[asked] || '') : '',
+      answers: !asked ? {} : asked === 'bent' ? { designer: 'yes', slanted: 'designer' } : asked === 'rooms' ? { designer: 'yes' } : { designer: 'yes', whole: asked === 'part' ? 'designer' : 'no' } };
+    var NAMES = { living: 'living room', main: 'main bedroom', bath: 'bathroom', yard: 'service yard', shelter: 'household shelter', hall: 'hallway' }, sent = {}, k;
+    function named(ids) { return rooms.rooms.filter(function (r) { return ids.indexOf(r.id) !== -1; }).map(function (r) { return NAMES[r.kind] || r.kind; }).join(', ') || 'flat'; }
+    for (k in rooms) if (['straight', 'joined', 'whole'].indexOf(k) === -1) sent[k] = rooms[k];
+    var bends = rooms.rooms.filter(function (r) { return r.bends && r.bends.length; }).map(function (r) { return r.id; }), straight = (rooms.straight || []).map(function (w) { return w.room; }), designer = rooms.format !== 'hnm-flat-v1' || straight.length > 0;
+    var words = (bends.length ? ' Slanted or round wall, customer confirmed: ' + named(bends) + '.' : '') +
+      (straight.length ? ' Slanted or round wall, customer chose straight: ' + named(straight) + '.' : '') +
+      (designer ? ' No rooms in this request: read them from the plan.' : '') +
+      (rooms.joined ? ' Customer says the separate pieces of the drawing are one flat.' : '') + (rooms.whole ? ' Customer says these rooms are the whole flat.' : '');
+    var answers = {};
+    if (straight.length) answers.slanted = 'straight'; else if (bends.length) answers.slanted = 'drawn';
+    if (rooms.joined) answers.joined = 'yes';
+    if (rooms.whole) answers.whole = 'yes';
+    return { answers: answers, rooms: designer ? null : sent, designer: designer, words: words, chose: !designer ? '' : straight.length ? 'straight' : 'as drawn on your plan' };
+  }
+
   // d = { ref, name, wa, email, styleId, styleName, themeNo, themeName, planName }, file = the floor plan File or null.
   // Resolves { ok, ref, planAttached, planId }. Never throws.
   function send(d, file) {
     var ref = d.ref || newRef();
-    var planStep = Promise.resolve('');
+    var planStep = Promise.resolve(''), flat = carried(d.rooms, d.asked);
     if (file) {
       var headers = {
         'Content-Type': file.type || 'application/pdf',
@@ -108,13 +132,15 @@ window.HNM_SEND = (function () {
         styles: [d.styleId || d.styleName].concat(d.themeNo >= 1 && d.themeNo <= 4 ? ['theme:' + d.themeNo] : [])
           .concat(unitToken(d.planUnit) ? ['unit:' + unitToken(d.planUnit)] : []),
         theme: d.themeNo,
-        notes: 'Design: ' + d.styleName + '. Theme ' + d.themeNo + ': ' + d.themeName + '. Sent from the website journey; a person reviews it first.' +
-          (d.noPlan ? ' Floor plan upload is closed on the website for now, so no plan comes with this request.' : ''),
+        // what the customer said comes first: the team's short message keeps only the first 200 characters
+        notes: (flat.words.trim() + ' Design: ' + d.styleName + '. Theme ' + d.themeNo + ': ' + d.themeName + '. Sent from the website journey; a person reviews it first.' +
+          (d.noPlan ? ' Floor plan upload is closed on the website for now, so no plan comes with this request.' : '')).trim(),
+        answers: flat.answers,
         consent: true,
         consentVersion: CONSENT_VERSION,
         planFilename: d.planName || '',
         planId: planId,
-        rooms: planId ? d.rooms || undefined : undefined,      // the rooms the customer confirmed on this floor plan
+        rooms: planId ? flat.rooms || undefined : undefined,      // the rooms the customer confirmed on this floor plan
         hp: d.hp || '',
         page: 'journey'
       };
@@ -140,7 +166,7 @@ window.HNM_SEND = (function () {
   }
 
   return {
-    send: send, newRef: newRef, whatsappLink: whatsappLink, WHATSAPP: WHATSAPP,
+    send: send, carried: carried, newRef: newRef, whatsappLink: whatsappLink, WHATSAPP: WHATSAPP,
     planProblem: planProblem, pickProblem: pickProblem, unitProblem: unitProblem, unitToken: unitToken, nameProblem: nameProblem, phoneProblem: phoneProblem, emailProblem: emailProblem,
     LEAD_ENDPOINT: LEAD_ENDPOINT, PLAN_ENDPOINT: PLAN_ENDPOINT, CONSENT_VERSION: CONSENT_VERSION
   };

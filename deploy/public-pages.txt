@@ -21,6 +21,7 @@ journey/sent.html
 journey/preparing.html
 journey/result.html
 journey/flow.js
+journey/fresh.js
 journey/progress.js
 journey/alive.js
 journey/send.js
@@ -30,9 +31,14 @@ journey/journey.css
 journey/instant.html
 journey/instant/app.js
 journey/instant/area.js
+journey/instant/bends.js
+journey/instant/bent-edit.js
+journey/instant/bent-walls.js
+journey/instant/by-lines.js
 journey/instant/by-words.js
 journey/instant/confirmed.js
 journey/instant/doorways.js
+journey/instant/doubts.js
 journey/instant/edit.js
 journey/instant/finishes.js
 journey/instant/grow.js
@@ -42,10 +48,14 @@ journey/instant/lettering.js
 journey/instant/looks.js
 journey/instant/model.js
 journey/instant/names.js
+journey/instant/odd-shapes.js
+journey/instant/squared.js
 journey/instant/pages.js
 journey/instant/read-plan.js
 journey/instant/reader.js
+journey/instant/run-on.js
 journey/instant/sample.js
+journey/instant/shapes.js
 journey/instant/small-pdf.js
 journey/instant/straight.js
 journey/instant/view.js

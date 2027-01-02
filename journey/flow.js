@@ -82,7 +82,7 @@
   }
   // Rooms confirmed on another floor plan do not belong to this one, nor does the 3D flat kept from it.
   function forgetRooms() {
-    patch({ rooms: null, roomsByTeam: false });
+    patch({ rooms: null, roomsByTeam: false, asked: '' });
     try { sessionStorage.removeItem('hnm_instant_v1'); } catch (e) { /* private mode: nothing was kept */ }
   }
   // A floor plan goes on to Send once its rooms are confirmed, or once the customer leaves the rooms to our team.

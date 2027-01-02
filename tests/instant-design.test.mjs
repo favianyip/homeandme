@@ -1,6 +1,6 @@
 // 25 Dec 2026: the instant design page. A floor plan becomes a furnished 3D flat on the customer's own device.
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { test } from 'node:test';
 import vm from 'node:vm';
 
@@ -12,7 +12,7 @@ import { LOOKS } from '../journey/instant/looks.js';
 import { sampleFlat } from '../journey/instant/sample.js';
 
 const read = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
-const OWN = ['app.js', 'confirmed.js', 'doorways.js', 'edit.js', 'finishes.js', 'layout.js', 'looks.js', 'model.js', 'names.js', 'pages.js', 'read-plan.js', 'reader.js', 'sample.js', 'view.js'];
+const OWN = readdirSync(new URL('../journey/instant/', import.meta.url)).filter((f) => f.endsWith('.js'));
 const site = { window: {} }; site.window.window = site.window; vm.runInNewContext(read('journey/products.js'), { window: site.window, document: undefined });
 const J = site.window.HNM_JOURNEY;
 
@@ -42,6 +42,12 @@ test('printed names win, but a kitchen printed inside the living room does not r
   const { rgba, W, H } = drawPlan(sampleFlat()), at = (x, y) => ({ x: x / 11 + 30, y: y / 11 + 30 });
   const flat = readPlan(rgba, W, H, { sqm: 90, words: [{ t: 'STUDY', ...at(1, 1) }, { t: 'LIVING / DINING', ...at(8000, 3000) }, { t: 'KITCHEN', ...at(8000, 5000) }] }); assert.equal(flat.rooms.filter((r) => r.kind === 'living').length, 1);
 });
+test('the black shelter in a flat with pale grey walls is not taken for the flat', () => {
+  const W = 1000, H = 800, rgba = new Uint8ClampedArray(W * H * 4).fill(255), box = (x0, y0, x1, y1, t, v) => { for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) if (x < x0 + t || x >= x1 - t || y < y0 + t || y >= y1 - t) rgba.fill(v, (y * W + x) * 4, (y * W + x) * 4 + 3); };
+  box(150, 120, 850, 680, 9, 192); box(150, 120, 500, 400, 9, 192); box(500, 120, 850, 400, 9, 192); box(600, 520, 760, 680, 16, 10);
+  const found = findPlans(rgba, W, H, { hard: 'grow' }); assert.equal(found.length, 1); assert.ok(found[0].w > 690 && found[0].h > 550, JSON.stringify(found));
+});
+
 test('an empty page gives a plain "no", not an error', () => {
   const rgba = new Uint8ClampedArray(400 * 300 * 4).fill(255); assert.deepEqual(findPlans(rgba, 400, 300), []); assert.equal(readPlan(rgba, 400, 300, {}).ok, false);
 });

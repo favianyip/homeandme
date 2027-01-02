@@ -115,7 +115,7 @@ function older(d) {
   const t1 = room('bath', [0, 0, bathW, wet]), t2 = room('bath', [bathW + P, 0, Math.min(bathW * 2 + P, wL), wet]);
   const main = room('main', [x1, d.mm(0, 600), x2, mainB]), bed = room('bedroom', [x1, mainB + P, x2, bot]);
   way(t1, kitchen, 'x', wet + P / 2, 300, 1000, 'swing', P, -1); { const w = Math.min(700, wL - bathW - 2 * P - 120); way(t2, kitchen, 'x', wet + P / 2, bathW + P + 100, bathW + P + 100 + w, 'swing', P, -1); }
-  { const s = d.mm(200, wL - 1100); way(kitchen, living, 'x', top - P / 2, s, s + d.pick([800, 850, 1500]), d.pick(['swing', 'none']), P, -1); }
+  { const s = d.mm(200, wL - 1100); const wide = d.pick([800, 850, 1500]), leaf = d.pick(['swing', 'none']); way(kitchen, living, 'x', top - P / 2, s, s + wide, wide > 900 ? 'none' : leaf, P, -1); }
   way(main, living, 'y', wL + P / 2, top + 60, Math.min(top + 860, mainB - 60), 'swing', P, 1); way(bed, living, 'y', wL + P / 2, mainB + P + 80, mainB + P + 880, 'swing', P, 1, 1);
   const s = d.mm(200, 900); way('out', living, 'x', bot + P / 2, s, s + 950, 'main', 150, -1); win(living, 'x', bot, 1, s + 1250, wL - 200); win(bed, 'x', bot, 1, x1 + 400, x2 - 400); win(main, 'x', f.rooms[4].rects[0][1], -1, x1 + 400, x2 - 400);
   win(t1, 'x', 0, -1, 400, 1050); win(kitchen, 'y', 0, -1, kT + 500, kT + kD - 700);

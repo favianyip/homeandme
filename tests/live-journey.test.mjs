@@ -163,7 +163,7 @@ test('what is sent: the checks on the floor plan step and the enquiry itself', a
   assert.equal(sent[0].headers['X-Lead-Ref'], out.ref);
   const lead = JSON.parse(sent[1].body);
   assert.equal(sent[0].headers['X-Tester-Key'], undefined, 'no tester key unless the visit came with one');
-  assert.deepEqual(Object.keys(lead).sort(), ['consent', 'consentVersion', 'email', 'hp', 'name', 'notes', 'page', 'phone', 'planFilename', 'planId', 'ref', 'styles', 'theme']);
+  assert.deepEqual(Object.keys(lead).sort(), ['answers', 'consent', 'consentVersion', 'email', 'hp', 'name', 'notes', 'page', 'phone', 'planFilename', 'planId', 'ref', 'styles', 'theme']);
   assert.deepEqual(Array.from(lead.styles), ['muji', 'theme:3']); assert.equal(lead.theme, 3);
   assert.match(lead.notes, /^Design: Muji\. Theme 3: Dining room\./);
   assert.equal(lead.planId, '0123456789abcdef'); assert.equal(lead.consent, true); assert.equal(lead.page, 'journey');
@@ -173,6 +173,16 @@ test('what is sent: the checks on the floor plan step and the enquiry itself', a
   assert.deepEqual(JSON.parse(sent[3].body).rooms, rooms);
   await S.send({ name: 'A', wa: '91234567', styleId: 'muji', styleName: 'Muji', themeNo: 3, themeName: 'Dining room', rooms }, null);
   assert.equal(JSON.parse(sent[4].body).rooms, undefined);
+  // the enquiry service loses every room of a request with a slanted wall, a wall shown straight or a word it does not know: the team is told in words instead
+  const lead5 = async (more, other) => { await S.send({ name: 'A', wa: '91234567', styleId: 'muji', styleName: 'Muji', themeNo: 3, themeName: 'Dining room', rooms: { ...rooms, ...more }, ...other }, file); return JSON.parse(sent.at(-1).body); };
+  const drawn = await lead5({ format: 'hnm-flat-v2', rooms: [{ ...rooms.rooms[0], bends: [{ wall: [[0, 900], [900, 0]], back: [[0, 0]] }] }] }); assert.equal(drawn.rooms, undefined); assert.match(drawn.notes, /^Slanted or round wall, customer confirmed: living room\. No rooms in this request: read them from the plan/);
+  const straight = await lead5({ straight: [{ room: 'r1', box: [0, 0, 9, 9], line: [[0, 9], [9, 0]] }] }); assert.equal(straight.rooms, undefined); assert.match(straight.notes, /customer chose straight: living room/);
+  const said = await lead5({ joined: true, whole: true }); assert.deepEqual(said.rooms, rooms); assert.match(said.notes, /pieces of the drawing are one flat\..*these rooms are the whole flat/);
+  const most = await lead5({ joined: true, straight: [{ room: rooms.rooms[0].id }] }); assert.ok(most.notes.indexOf('are one flat.') > 0 && most.notes.indexOf('are one flat.') + 13 <= 200, 'the short message to the team keeps 200 characters: ' + most.notes);
+  assert.deepEqual([drawn.answers, straight.answers, said.answers, most.answers], [{ slanted: 'drawn' }, { slanted: 'straight' }, { joined: 'yes', whole: 'yes' }, { slanted: 'straight', joined: 'yes' }]);
+  for (const no of [{}, { joined: false, whole: false }, { joined: false, whole: true }]) { const quiet = await lead5(no); assert.deepEqual(quiet.rooms, rooms); assert.doesNotMatch(quiet.notes, /are one flat/); assert.equal(/are the whole flat/.test(quiet.notes), no.whole === true, 'only what the customer said is told'); }
+  // the customer asks for our designer: the team reads why, never an ordinary request
+  for (const [asked, words] of [['bent', /^Customer asked our designer to read the rooms\. The plan has a slanted or round wall\. Design/], ['part', /^Customer asked our designer.* whole flat\. Design/], ['notWhole', /^Customer asked our designer.* are not the whole flat\. Design/], ['rooms', /^Customer asked our designer to read the rooms\. Design/]]) { const team = await lead5(null, { rooms: null, asked }); assert.equal(team.rooms, undefined); assert.match(team.notes, words); assert.deepEqual(team.answers, { bent: { designer: 'yes', slanted: 'designer' }, part: { designer: 'yes', whole: 'designer' }, notWhole: { designer: 'yes', whole: 'no' }, rooms: { designer: 'yes' } }[asked]); }
   // the service being down never throws: the page gets ok:false and offers WhatsApp
   sandbox.fetch = async () => { throw new Error('down'); };
   const down = await S.send({ name: 'A', wa: '91234567', styleName: 'Muji', themeNo: 1, themeName: 'Open living' }, null);

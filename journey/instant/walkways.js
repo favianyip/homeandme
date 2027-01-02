@@ -1,7 +1,8 @@
 // Home & Me instant design: the way from the main door to every room, and how wide it is once the flat is furnished.
 // Pure functions in millimetres on a "hnm-flat-v1" flat. The width at a spot is the biggest circle that fits there, clear
 // of walls and of every standing piece (chairs and plants too). A walkway is as wide as its narrowest spot.
-import { edgesOf } from './read-plan.js';
+import { onFloor, outward, wallEdges, wallLines } from './bends.js';
+import { boxAround, far, nearest } from './shapes.js';
 
 /** The least a walkway may be, and what to aim for where there is room. */
 export const CLEAR = 900, AIM = 1000;
@@ -32,10 +33,10 @@ export function routes(flat) {
 /** One room's open floor, for measuring how wide the way is between two of its doors. */
 export class Floor {
   constructor(room) {
-    const R = room.rects, x0 = Math.min(...R.map((q) => q[0])), y0 = Math.min(...R.map((q) => q[1])); this.edges = edgesOf(R); this.x0 = x0; this.y0 = y0;
+    const R = [...room.rects, ...(room.bends || []).map((b) => boxAround(b.wall))], x0 = Math.min(...R.map((q) => q[0])), y0 = Math.min(...R.map((q) => q[1])); this.room = room; this.edges = wallEdges(room); this.x0 = x0; this.y0 = y0;
     this.nx = Math.ceil((Math.max(...R.map((q) => q[2])) - x0) / STEP) + 1; this.ny = Math.ceil((Math.max(...R.map((q) => q[3])) - y0) / STEP) + 1;
-    this.walls = new Float32Array(this.nx * this.ny); const lines = this.edges.map((e) => (e.dir === 'x' ? [e.from, e.at, e.to, e.at] : [e.at, e.from, e.at, e.to]));
-    for (let p = 0; p < this.walls.length; p++) { const [x, y] = this.spot(p); if (R.some((q) => x >= q[0] && x <= q[2] && y >= q[1] && y <= q[3])) this.walls[p] = Math.min(...lines.map((q) => away(q, x, y))); }
+    this.walls = new Float32Array(this.nx * this.ny); const lines = this.edges.map((e) => (e.dir === 'x' ? [e.from, e.at, e.to, e.at] : [e.at, e.from, e.at, e.to])), slants = room.bends ? wallLines(room).slice(this.edges.length) : [];
+    for (let p = 0; p < this.walls.length; p++) { const [x, y] = this.spot(p); if (onFloor(room, x, y)) this.walls[p] = Math.min(...lines.map((q) => away(q, x, y)), ...slants.map(([a, b]) => nearest(a, b, [x, y]).far)); }
     const n = this.nx; this.steps = [1, -1, n, -n, n + 1, n - 1, -n - 1, 1 - n]; this.zones = new Map(); this.seen = new Uint32Array(this.walls.length); this.goal = new Uint32Array(this.walls.length); this.turn = 0;
   }
   spot(p) { return [this.x0 + (p % this.nx) * STEP, this.y0 + Math.floor(p / this.nx) * STEP]; }
@@ -47,7 +48,8 @@ export class Floor {
   before(o) {
     if (this.zones.has(o)) return this.zones.get(o); const list = [];
     const e = this.edges.filter((k) => k.dir === o.dir && Math.min(k.to, o.to) - Math.max(k.from, o.from) > 60).sort((a, b) => Math.abs(a.at - o.at) - Math.abs(b.at - o.at))[0];
-    if (e) for (let p = 0; p < this.walls.length; p++) if (this.walls[p]) { const [x, y] = this.spot(p), t = o.dir === 'x' ? x : y, d = ((o.dir === 'x' ? y : x) - e.at) * -e.out; if (t >= o.from && t <= o.to && d >= 0 && d < 1200) list.push([p, d]); }
+    if (o.path) { const [a, b] = [o.path[0], o.path.at(-1)], n = outward(this.room, a, b), l = far(a, b), u = [(b[0] - a[0]) / l, (b[1] - a[1]) / l]; for (let p = 0; p < this.walls.length; p++) if (this.walls[p]) { const [x, y] = this.spot(p), t = (x - a[0]) * u[0] + (y - a[1]) * u[1], d = (a[0] - x) * n[0] + (a[1] - y) * n[1]; if (t >= 0 && t <= l && d >= 0 && d < 1200) list.push([p, d]); } }
+    else if (e) for (let p = 0; p < this.walls.length; p++) if (this.walls[p]) { const [x, y] = this.spot(p), t = o.dir === 'x' ? x : y, d = ((o.dir === 'x' ? y : x) - e.at) * -e.out; if (t >= o.from && t <= o.to && d >= 0 && d < 1200) list.push([p, d]); }
     const most = Math.min(CLEAR / 2, list.reduce((v, [p]) => Math.max(v, this.walls[p]), 0)) - STEP / 2, near = list.reduce((v, [p, d]) => (this.walls[p] >= most ? Math.min(v, d - this.walls[p]) : v), 450);
     if (near > 0) for (const t of list) t[1] -= near; this.zones.set(o, list); return list;
   }

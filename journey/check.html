@@ -103,9 +103,10 @@
   }
 
   // ---- live site: a person reviews every request first, and Send really sends
-  function showRooms(rooms) {
+  function showRooms(all) {
+    var flat = HNM_SEND.carried(all), rooms = flat.rooms, bent = all && !rooms;      // rooms with a slanted or round wall go to our designer
     document.getElementById('rowRooms').hidden = document.getElementById('roomsLink').hidden = false;
-    put('vRooms', rooms ? rooms.rooms.length + ' rooms, confirmed by you' : 'Our designer reads them from your plan');
+    put('vRooms', rooms ? rooms.rooms.length + ' rooms, confirmed by you' : bent ? 'Your flat has a slanted or round wall. You chose to see it ' + flat.chose + '. Our designer draws it from your plan' : 'Our designer reads them from your plan');
     document.getElementById('lead').textContent = rooms ? 'Your pictures are free. We start as soon as you send this.' : 'Your pictures are free. A designer starts with your plan, so this takes longer.';
     document.getElementById('nextSteps').innerHTML = rooms
       ? '<li>We furnish your flat in your theme and make four pictures. This takes about 5 minutes, longer when other homes are ahead of yours.</li>' +
@@ -149,14 +150,14 @@
     planFile = f; document.getElementById('vPlan').textContent = f.name;
     if (f.name === s.planName) return;                            // the same plan, asked for again: its rooms stay
     HNM_FLOW.savePlan(f).then(function (ok) {                      // another plan: its rooms are confirmed first
-      HNM_FLOW.patch({ planName: f.name, planSaved: !!ok, roomsByTeam: !ok });
-      if (ok) location.href = 'instant.html'; else { details.rooms = null; showRooms(null); }
+      HNM_FLOW.patch({ planName: f.name, planSaved: !!ok, roomsByTeam: !ok, asked: '' });
+      if (ok) location.href = 'instant.html'; else { details.rooms = null; details.asked = ''; showRooms(null); }
     });
   });
 
   var details = {
     name: s.name, wa: s.wa, email: s.email, planName: s.planName, planUnit: s.planUnit || '',
-    styleId: style.id, styleName: style.name, themeNo: i + 1, themeName: set.items[i].n, rooms: s.rooms || null
+    styleId: style.id, styleName: style.name, themeNo: i + 1, themeName: set.items[i].n, rooms: s.rooms || null, asked: s.asked
   };
   go.addEventListener('click', function (e) {
     e.preventDefault();
