@@ -72,20 +72,22 @@
   <section class="container wide jsplit" data-stage="rooms" hidden>
     <div class="jhead">
       <h1 tabindex="-1">Are these your rooms?</h1>
-      <p class="lead" id="roomsLead">We coloured in what we read from your plan. The red line is your main door. If a room is wrong, tap it to fix it.</p>
+      <p class="lead" id="roomsLead">We coloured in what we read from your plan. Tap a room, a door or a window to correct it. A dashed line is something we are not sure of.</p>
       <div class="field size-field"><label for="sqm">Floor area in square metres</label><input type="number" id="sqm" inputmode="numeric" min="25" max="250"></div>
     </div>
     <div class="form-card">
       <div class="trace" id="trace"><canvas id="tracePic"></canvas><svg id="traceMap" role="group" aria-label="Rooms read from your plan"></svg></div>
+      <ul class="key" aria-label="What the lines mean"><li class="key__main">Main door</li><li class="key__door">Door or opening</li><li class="key__window">Window</li><li class="key__unsure">Not sure</li></ul>
+      <div class="need" id="unsure" hidden><p id="unsureText" role="status"></p><div class="fix__more"><button type="button" class="btn btn--fill" id="unsureYes"></button><button type="button" class="textlink" id="unsureNo"></button><button type="button" class="textlink" id="unsureMove">It is in another place</button></div></div>
+      <div class="need" id="gap" hidden><p id="gapText"></p><div class="fix__more"><button type="button" class="textlink" id="gapMove">Move it</button><button type="button" class="textlink" id="gapDrop">Take it away</button><button type="button" class="textlink" id="gapWide"></button><button type="button" class="textlink" id="gapDone">Leave it</button></div></div>
       <div class="fix" id="fix" hidden>
         <div class="field"><label for="kind">This room is</label><select id="kind"></select></div>
-        <div class="fix__more"><button type="button" class="textlink" id="join">Join to next room</button><button type="button" class="textlink" id="drop1">Not part of my flat</button></div>
+        <div class="fix__more"><button type="button" class="textlink" id="join">Join with another room</button><button type="button" class="textlink" id="drop1">Not part of my flat</button></div>
       </div>
       <p class="need" id="need" role="alert" hidden></p>
-      <div class="need" id="doorAsk" role="alert" hidden>Is every room name right, and is the red line at your main door? <div class="fix__more"><button type="button" class="btn btn--fill" id="doorYes">Yes, all right</button><button type="button" class="textlink" id="doorNo">Move the main door</button><button type="button" class="textlink" id="nameNo">Correct a room</button></div></div>
-      <p class="truth"><button type="button" class="linkbtn" id="door" aria-pressed="false">Mark the main door</button> <span id="doorNote"></span></p>
-      <p class="truth"><button type="button" class="linkbtn" id="add" aria-pressed="false">Add a room</button> <span id="addNote"></span></p>
-      <p class="truth"><button type="button" class="linkbtn" id="cut" aria-pressed="false">Divide a room</button> <span id="cutNote"></span></p>
+      <div class="need" id="doorAsk" role="alert" hidden><p id="doorAskText"></p><div class="fix__more"><button type="button" class="btn btn--fill" id="doorYes">Yes, all right</button><button type="button" class="textlink" id="wayNo">Add a door</button><button type="button" class="textlink" id="windowNo">Add a window</button><button type="button" class="textlink" id="doorNo">Move the main door</button><button type="button" class="textlink" id="nameNo">Correct a room</button></div></div>
+      <div class="tools" role="group" aria-label="Correct your plan"><button type="button" id="way" aria-pressed="false">Add a door</button><button type="button" id="window" aria-pressed="false">Add a window</button><button type="button" id="door" aria-pressed="false">Main door</button><button type="button" id="add" aria-pressed="false">Add a room</button><button type="button" id="cut" aria-pressed="false">Divide a room</button></div>
+      <p class="toolnote" id="toolNote" role="status"></p>
       <p class="truth"><button type="button" class="linkbtn" id="undo" hidden>Undo</button> <button type="button" class="linkbtn" id="repick">Read a different part of the page</button></p>
     </div>
     <div class="jbar"><button type="button" class="textlink" data-restart>Use another file</button><button type="button" class="btn btn--fill grow" id="build">Show my design</button></div>

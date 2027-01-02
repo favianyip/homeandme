@@ -2,7 +2,8 @@
 import { KINDS, edgesOf } from './read-plan.js';
 import { printedArea } from './area.js';
 import { openPlan, picturePage } from './pages.js';
-import { addRoom, cutRoom, joinRooms, linkRooms, missing, neighbours, removeRoom, resize, setKind, setMainDoor } from './edit.js';
+import { doubts, question, settle } from './doubts.js';
+import { addDoor, addRoom, addWindow, cutRoom, joinRooms, linkRooms, missing, needed, neighbours, removeRoom, resize, setKind, setMainDoor, setWide } from './edit.js';
 import { growRoom } from './grow.js';
 import { named } from './lettering.js';
 import { smallPdf } from './small-pdf.js';
@@ -26,7 +27,7 @@ function stage(name) { S.stage = name; $('railBox').hidden = $('byTeam').hidden 
 function busy(text) { $('busyText').textContent = text || ''; $('busy').hidden = !text; }
 const paint = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r)));
 function problem(text) { busy(''); stage('start'); $('startErr').textContent = text; $('startErr').hidden = !text; }
-const keep = () => { try { sessionStorage.setItem(KEEP, JSON.stringify({ flat: S.flat, look: S.look, theme: S.theme, plan: S.plan })); } catch (e) { /* private mode: carry on */ } };
+const keep = () => { try { sessionStorage.setItem(KEEP, JSON.stringify({ stage: S.stage, flat: S.flat, look: S.look, theme: S.theme, plan: S.plan, page: S.page, shot: S.shot })); } catch (e) { if (S.shot) { S.shot = ''; keep(); } /* no room for the picture, or private mode: carry on */ } };
 
 /* ---------- the reader works in the background ---------- */
 let worker = null, asked = 0; const waiting = new Map();
@@ -91,45 +92,75 @@ async function read(b) {
   const k = 1000 / Math.max(box[2], box[3]), printed = await p.words().catch(() => []), sqm = printedArea(printed, b) || await pictured(p, b) || size(), words = printed.map((w) => ({ t: w.t, x: (w.x - box[0]) * k, y: (w.y - box[1]) * k })).filter((w) => w.x > 0 && w.y > 0 && w.x < box[2] * k && w.y < box[3] * k); let flat = null, got = null;
   try { got = named(words) > 2 ? { picture: await p.draw(box, 1400), sheet: await p.draw(box), words } : await legible(p, box); flat = await ask('read', got.sheet, { sqm, words: got.words }); } catch (e) { flat = null; }
   if (!flat || !flat.ok || flat.rooms.length < 2) { busy(''); await showPage(); $('pickLead').textContent = 'We could not read the rooms there. Drag a box close to the outer walls of your flat, or try a clearer copy of the plan.'; return; }
-  S.flat = linkRooms(flat); S.crop = box; S.picture = got.picture; S.ink = got.sheet; S.past = []; S.doorSure = false; busy(''); showRooms();
+  S.flat = linkRooms(flat); S.crop = box; S.picture = got.picture; S.ink = got.sheet; S.shot = got.picture.toDataURL('image/jpeg', 0.8); S.past = []; S.doorSure = false; busy(''); showRooms();
 }
 function showRooms() {
-  stage('rooms'); $('doorAsk').hidden = true; const c = $('tracePic'), f = S.flat; $('sqm').value = f.sqm; $('repick').hidden = !S.pages.length; $('undo').hidden = !S.past.length; $('add').parentElement.hidden = !S.ink; pickTool('');
+  stage('rooms'); $('doorAsk').hidden = true; S.picked = null; const c = $('tracePic'), f = S.flat; $('sqm').value = f.sqm; $('repick').hidden = !S.pages.length; $('undo').hidden = !S.past.length; $('add').hidden = !S.ink; pickTool('');
   if (S.picture) { c.width = S.picture.width; c.height = S.picture.height; c.getContext('2d').drawImage(S.picture, 0, 0); const k = f.mmPerPx * 1000 / Math.max(S.picture.width, S.picture.height); S.span = [S.picture.width * k, S.picture.height * k]; } else { const all = f.rooms.flatMap((r) => r.rects); S.span = [Math.max(...all.map((q) => q[2])) + 200, Math.max(...all.map((q) => q[3])) + 200]; c.width = S.span[0] / 10; c.height = S.span[1] / 10; }
-  drawRooms(); needs();
+  drawRooms(); needs(); keep();
 }
 /** One outline around all the rectangles of a room. */
 function outline(rects) { const left = edgesOf(rects).map((e) => (e.dir === 'x' ? [[e.from, e.at], [e.to, e.at]] : [[e.at, e.from], [e.at, e.to]])), same = (a, b) => Math.abs(a[0] - b[0]) < 2 && Math.abs(a[1] - b[1]) < 2; let d = ''; while (left.length) { const [a, b] = left.pop(); let end = b; d += `M${a}L${b}`; for (;;) { const i = left.findIndex((s) => same(s[0], end) || same(s[1], end)); if (i < 0) break; const s = left.splice(i, 1)[0]; end = same(s[0], end) ? s[1] : s[0]; d += 'L' + end; } d += 'Z'; } return d; }
 function drawRooms() {
-  const svg = $('traceMap'), f = S.flat, NS = 'http://www.w3.org/2000/svg', u = Math.max(...S.span) / 100, el = (n, a, t) => { const e = document.createElementNS(NS, n); for (const k in a) e.setAttribute(k, a[k]); if (t) e.textContent = t; return e; }; svg.setAttribute('viewBox', `0 0 ${S.span[0]} ${S.span[1]}`); svg.replaceChildren();
-  for (const r of f.rooms) { const p = el('path', { d: outline(r.rects), fill: TINT[r.kind] || '#ccc', 'fill-rule': 'evenodd', 'stroke-width': u * 0.5, 'data-room': r.id, role: 'button', tabindex: 0, 'aria-pressed': String(r.id === S.chosen), 'aria-label': KINDS[r.kind] || 'Room' }); p.addEventListener('click', () => choose(r.id)); p.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choose(r.id); } }); svg.append(p); }
+  const svg = $('traceMap'), f = S.flat, NS = 'http://www.w3.org/2000/svg', u = Math.max(...S.span) / 100, el = (n, a, t) => { const e = document.createElementNS(NS, n); for (const k in a) e.setAttribute(k, a[k]); if (t) e.textContent = t; return e; }; svg.setAttribute('viewBox', `0 0 ${S.span[0]} ${S.span[1]}`); svg.replaceChildren(); const asked = S.tool ? null : openDoubt();
+  for (const r of f.rooms) { const p = el('path', { d: outline(r.rects), fill: TINT[r.kind] || '#ccc', 'fill-rule': 'evenodd', 'stroke-width': u * 0.5, 'data-room': r.id, role: 'button', tabindex: 0, 'aria-pressed': String(r.id === S.chosen), 'aria-label': KINDS[r.kind] || 'Room', ...(asked && !asked.list && r.id === asked.room ? { class: 'is-asked' } : {}) }); p.addEventListener('click', () => choose(r.id)); p.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choose(r.id); } }); svg.append(p); }
   const line = (o, a) => el('line', { ...(o.dir === 'x' ? { x1: o.from, x2: o.to, y1: o.at, y2: o.at } : { y1: o.from, y2: o.to, x1: o.at, x2: o.at }), 'pointer-events': 'none', ...a });
-  for (const o of f.openings) { const main = o.a === 'out' || o.b === 'out'; svg.append(line(o, { stroke: main ? '#a3261c' : '#fff', 'stroke-width': u * (main ? 1.4 : 0.9), ...(main ? { 'data-door': '' } : {}) })); }
-  for (const w of f.windows) svg.append(line(w, { stroke: '#2f7fb5', 'stroke-width': u * 0.9 }));
+  for (const list of ['openings', 'windows']) f[list].forEach((o, at) => { const main = o.a === 'out' || o.b === 'out'; if (o.unsure && asked && asked.list === list && asked.at === at) svg.append(line(o, { class: 'is-asked' })); svg.append(line(o, { stroke: o.unsure ? '#a8540a' : main ? '#a3261c' : list === 'windows' ? '#2f7fb5' : '#2f7d4a', 'stroke-width': u * (main ? 1.4 : 1), ...(o.unsure ? { 'stroke-dasharray': `${u * 1.6} ${u * 0.9}` } : {}), ...(main ? { 'data-door': '' } : {}) })); });
   for (const r of f.rooms) { const q = r.rects.slice().sort((a, b) => (b[2] - b[0]) * (b[3] - b[1]) - (a[2] - a[0]) * (a[3] - a[1]))[0], wide = q[2] - q[0], name = (KINDS[r.kind] || 'Room').split(' '), long = Math.max(...name.map((n) => n.length)), size = Math.min(u * 3.1, wide / (long * 0.6)), x = (q[0] + q[2]) / 2, y = (q[1] + q[3]) / 2 - ((name.length - 1) * size) / 2 + size * 0.35; name.forEach((n, i) => { const t = el('text', { x, y: y + i * size * 1.05 }, n); t.style.fontSize = size + 'px'; svg.append(t); }); }
-  const r = f.rooms.find((q) => q.id === S.chosen); $('fix').hidden = !r; if (r) { $('kind').value = r.kind; const n = neighbours(f, r.id); $('join').hidden = !n.length; }
+  const r = f.rooms.find((q) => q.id === S.chosen); $('fix').hidden = !r;
+  // on top of the names, so that a finger finds them
+  for (const list of ['openings', 'windows']) f[list].forEach((o, at) => { const pick = () => pickGap(list, at), hit = line(o, { 'pointer-events': 'stroke', 'data-gap': list, role: 'button', tabindex: 0, 'aria-pressed': String(!!S.picked && S.picked.list === list && S.picked.at === at), 'aria-label': gapName(list, o) }); hit.addEventListener('click', pick); hit.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } }); svg.append(hit); });
+  askOpen(); showGap(); if (r) { $('kind').value = r.kind; const n = neighbours(f, r.id); $('join').hidden = !n.length; }
+}
+
+/* what the reader was not sure of is asked one by one, and every door and window can be tapped */
+const roomName = (id) => (id === 'out' ? 'outside' : (KINDS[(S.flat.rooms.find((r) => r.id === id) || {}).kind] || 'room').toLowerCase()), isMain = (o) => o.a === 'out' || o.b === 'out';
+const gapName = (list, o) => (list === 'windows' ? `Window in the ${roomName(o.room)}` : isMain(o) ? 'Your main door' : `${o.wide ? 'Wide opening' : 'Door'} between the ${roomName(o.a)} and the ${roomName(o.b)}`);
+/** The first open question, with the list its door or window is in. */
+function openDoubt() { const d = doubts(S.flat)[0]; return d && { ...d, list: { door: 'openings', window: 'windows' }[d.what] }; }
+function askOpen() {
+  const d = S.tool || S.chosen || S.picked ? null : openDoubt(); $('unsure').hidden = !d; if (!d) return; const q = question(S.flat, d), left = doubts(S.flat).length;
+  $('unsureText').textContent = `${q.text}${left > 1 ? ` (${left} things to check)` : ''}`; $('unsureYes').textContent = q.yes; $('unsureNo').textContent = q.no; $('unsureMove').hidden = !q.move;
+}
+const answer = (fn) => { const top = openDoubt(); if (top) fn(top); };
+function pickGap(list, at) { if (S.tool) return; S.chosen = null; S.picked = S.picked && S.picked.list === list && S.picked.at === at ? null : { list, at }; $('doorAsk').hidden = true; drawRooms(); }
+function showGap() {
+  const g = S.picked, o = g && S.flat[g.list][g.at]; $('gap').hidden = !o; if (!o) return; const main = isMain(o);
+  $('gapText').textContent = gapName(g.list, o) + '.'; $('gapDrop').hidden = main; $('gapWide').hidden = main || g.list === 'windows'; $('gapWide').textContent = o.wide ? 'It has a door' : 'It is open, without a door';
+}
+/** Put a door or window somewhere else: the next tap on the plan says where. */
+function moveGap(list, at, why = '') { const main = list === 'openings' && isMain(S.flat.openings[at]); S.picked = null; S.chosen = null; pickTool(main ? 'door' : list === 'windows' ? 'window' : 'way'); if (!main) S.moving = { list, at }; if (why) $('toolNote').textContent = why; drawRooms(); }
+function dropGap(list, at) {
+  const o = S.flat[list][at]; if (list === 'openings' && isMain(o)) return moveGap(list, at); if (list === 'openings' && needed(S.flat, o)) return moveGap(list, at, 'Without it there is no way into one of these rooms. Tap the wall where the door really is.');
+  S.picked = null; change(() => S.flat[list].splice(at, 1)); drawRooms();
 }
 const LACKS = { living: 'We did not find your living room.', kitchen: 'We did not find your kitchen.', bath: 'We did not find a bathroom.', bedroom: 'We did not find a bedroom.', door: 'We did not find your main door. Tap the wall where it is.' };
 /** Says the first thing the flat still needs, and how to put it right. Nothing when it is complete. */
 function needs(press) { const m = missing(S.flat); $('need').textContent = m ? LACKS[m] + (m === 'door' ? '' : ' Tap the room on your plan to name it, or add it below.') : ''; $('need').hidden = !m; if (m === 'door' && S.tool !== 'door' && (press || !S.tool)) pickTool('door'); return m; }
-function choose(id) { if (S.tool) return; S.chosen = S.chosen === id ? null : id; drawRooms(); if (S.chosen) $('kind').focus({ preventScroll: true }); }
-function change(fn) { S.past.push(JSON.stringify(S.flat)); fn(); linkRooms(S.flat); $('undo').hidden = false; drawRooms(); needs(); }
-const TOOLS = { cut: ['if two rooms were read as one.', 'Draw a line where the rooms meet.'], add: ['if one has no colour.', 'Tap the middle of the room that has no colour.'], door: ['if the red line is in the wrong place.', 'Tap the wall where your main door is.'] };
-function pickTool(name) { S.tool = name; $('trace').classList.toggle('is-cut', name === 'cut'); $('trace').classList.toggle('is-tap', name === 'add' || name === 'door'); for (const [k, [idle, doing]] of Object.entries(TOOLS)) { $(k).setAttribute('aria-pressed', String(k === name)); $(k + 'Note').textContent = k === name ? doing : idle; } }
+function choose(id) { if (S.tool === 'join') { const into = S.joining; if (id === into || !neighbours(S.flat, into).some((r) => r.id === id)) { $('toolNote').textContent = 'Tap a room right beside it.'; return; } pickTool(''); S.chosen = into; change(() => joinRooms(S.flat, id, into)); return; } if (S.tool) return; S.picked = null; $('doorAsk').hidden = true; S.chosen = S.chosen === id ? null : id; drawRooms(); if (S.chosen) $('kind').focus({ preventScroll: true }); }
+/** Every correction makes a new flat: the 3D page furnishes again when it is given another one. */
+function change(fn) { S.past.push(JSON.stringify(S.flat)); S.flat = structuredClone(S.flat); fn(); linkRooms(S.flat); $('undo').hidden = false; S.doorSure = false; $('doorAsk').hidden = true; drawRooms(); needs(); keep(); }
+const TOOLS = { way: 'Tap the wall between two rooms where the door is.', window: 'Tap the outer wall where the window is.', door: 'Tap the wall where your main door is.', add: 'Tap the middle of a room that has no colour.', cut: 'Draw a line where the two rooms meet, from wall to wall.' };
+const IDLE = 'We can miss a door or a window, or take a measuring line or furniture for a wall. Please compare with your plan. Sizes are approximate.';
+function pickTool(name) { S.tool = name; S.moving = null; $('trace').classList.toggle('is-cut', name === 'cut'); $('trace').classList.toggle('is-tap', !!name && name !== 'cut'); for (const k of Object.keys(TOOLS)) $(k).setAttribute('aria-pressed', String(k === name)); $('toolNote').textContent = name === 'join' ? 'Tap the room to join it with.' : TOOLS[name] || IDLE; }
 const spot = (e) => { const r = $('traceMap').getBoundingClientRect(); return [((e.clientX - r.left) / r.width) * S.span[0], ((e.clientY - r.top) / r.height) * S.span[1]]; };
 function cutting() {
   const svg = $('traceMap'); let from = null, line = null;
   svg.addEventListener('pointerdown', (e) => { if (S.tool !== 'cut') return; e.preventDefault(); from = spot(e); line = document.createElementNS('http://www.w3.org/2000/svg', 'line'); line.setAttribute('stroke', '#a3261c'); line.setAttribute('stroke-width', Math.max(...S.span) / 160); svg.append(line); svg.setPointerCapture(e.pointerId); });
   svg.addEventListener('pointermove', (e) => { if (!from) return; const q = spot(e), flat = Math.abs(q[0] - from[0]) > Math.abs(q[1] - from[1]); for (const [k, v] of Object.entries({ x1: from[0], y1: from[1], x2: flat ? q[0] : from[0], y2: flat ? from[1] : q[1] })) line.setAttribute(k, v); });
-  svg.addEventListener('pointerup', (e) => { if (!from) return; const a = from, q = spot(e); from = null; line.remove(); if (Math.hypot(q[0] - a[0], q[1] - a[1]) < 300) return; const before = JSON.stringify(S.flat), fresh = cutRoom(S.flat, a, q); if (!fresh) { S.flat = JSON.parse(before); $('cutNote').textContent = 'That line does not divide a room. Draw it from wall to wall.'; return; } S.past.push(before); $('undo').hidden = false; pickTool(''); S.chosen = fresh.id; drawRooms(); needs(); });
+  svg.addEventListener('pointerup', (e) => { if (!from) return; const a = from, q = spot(e); from = null; line.remove(); if (Math.hypot(q[0] - a[0], q[1] - a[1]) < 300) return; const before = JSON.stringify(S.flat); S.flat = JSON.parse(before); const fresh = cutRoom(S.flat, a, q); if (!fresh) { S.flat = JSON.parse(before); $('toolNote').textContent = 'That line does not divide a room. Draw it from wall to wall.'; return; } S.past.push(before); $('undo').hidden = false; pickTool(''); S.chosen = fresh.id; linkRooms(S.flat); drawRooms(); needs(); keep(); });
 }
 /** One tap on the plan: the main door goes into the wall there, or the room around it is added. */
 function tapping() {
   $('traceMap').addEventListener('click', (e) => {
-    if (S.tool !== 'add' && S.tool !== 'door') return; const [x, y] = spot(e);
-    if (S.tool === 'door') { let done; change(() => { done = setMainDoor(S.flat, x, y); }); if (done) { pickTool(''); } else { S.flat = JSON.parse(S.past.pop()); $('doorNote').textContent = 'There is no outer wall there. Tap closer to the edge of your flat.'; } needs(); return; }
+    if (!['add', 'door', 'way', 'window'].includes(S.tool)) return; const [x, y] = spot(e);
+    if (S.tool !== 'add') {
+      const put = { door: setMainDoor, way: addDoor, window: addWindow }[S.tool], far = { door: 'There is no outer wall there. Tap closer to the edge of your flat.', way: 'No two rooms meet there. Tap the wall between them.', window: 'There is no outer wall there. Tap closer to the edge of your flat.' }[S.tool];
+      const before = JSON.stringify(S.flat), from = S.moving; if (from) S.flat[from.list].splice(from.at, 1); const done = put(S.flat, x, y), now = S.flat; S.flat = JSON.parse(before);
+      if (!done) { $('toolNote').textContent = far; return; } pickTool(''); change(() => { S.flat = now; }); return;
+    }
     const c = S.ink, mm = S.flat.mmPerPx, data = pixels(c), dark = (a, b) => { const i = Math.round(a / mm), j = Math.round(b / mm), n = (j * c.width + i) * 4; return i >= 0 && j >= 0 && i < c.width && j < c.height && data[n] + data[n + 1] + data[n + 2] < 510; };
-    const box = growRoom(S.flat, dark, x, y, mm, S.span); if (!box) { $('addNote').textContent = 'No room with walls all round there. Tap the middle of a room that has no colour.'; return; }
+    const box = growRoom(S.flat, dark, x, y, mm, S.span); if (!box) { $('toolNote').textContent = 'No room with walls all round there. Tap the middle of a room that has no colour.'; return; }
     const lack = missing(S.flat); change(() => { S.chosen = addRoom(S.flat, box, lack && lack !== 'door' ? lack : 'bedroom').id; }); pickTool(''); drawRooms(); needs();
   });
 }
@@ -170,7 +201,7 @@ async function send() {
   const st = J.styleById(S.look), t = J.THEMES[S.theme - 1], more = { style: st.id, styleName: st.name, theme: S.theme - 1, themeName: t.n }, own = S.file && FLOW.PLAN;
   // the plan of an earlier visit to this page is already with the request; only its rooms can have changed
   const again = !S.file && !!S.plan && FLOW.load().planName === S.plan;
-  if (own || again) { const planSaved = again || await carry([S.pages[S.page]]), rooms = confirmed(S.flat); Object.assign(more, { planName: S.plan, planSaved, rooms, roomsByTeam: !rooms }); keep(); } FLOW.patch(more); const had = FLOW.load(); location.href = had.name && had.wa && had.email && had.planName ? 'check.html' : 'upload.html';
+  if (own || again) { if (own && !sendable(S.file) && !S.pages.length) S.pages = await openPlan(S.file); const planSaved = again || await carry([S.pages[S.page]]), rooms = confirmed(S.flat); Object.assign(more, { planName: S.plan, planSaved, rooms, roomsByTeam: !rooms }); keep(); } FLOW.patch(more); const had = FLOW.load(); location.href = had.name && had.wa && had.email && had.planName ? 'check.html' : 'upload.html';
 }
 
 /** What goes with the request is a PDF of up to 10 MB. A photo or a larger brochure is made into one here, from the pages that matter. */
@@ -192,13 +223,22 @@ $('file').addEventListener('change', (e) => { take(e.target.files[0]); e.target.
 for (const n of ['dragover', 'dragleave', 'drop']) $('drop').addEventListener(n, (e) => { e.preventDefault(); $('drop').classList.toggle('is-over', n === 'dragover'); if (n === 'drop') take(e.dataTransfer.files[0]); });
 $('sample').onclick = () => { S.flat = sampleFlat(); S.file = S.picture = S.ink = null; S.plan = ''; S.pages = []; S.past = []; showDesign(); };
 $('prev').onclick = () => { S.page--; showPage(); }; $('next').onclick = () => { S.page++; showPage(); };
-$('repick').onclick = showPage; $('build').onclick = () => { const lack = STEP && needs(true), ask = STEP && !lack && !S.doorSure; $('doorAsk').hidden = !ask; if (lack || ask) $(lack ? 'need' : 'doorAsk').scrollIntoView({ block: 'center' }); else showDesign(); };
-$('doorYes').onclick = () => { S.doorSure = true; $('doorAsk').hidden = true; showDesign(); }; $('doorNo').onclick = () => { $('doorAsk').hidden = true; pickTool('door'); $('trace').scrollIntoView({ block: 'center' }); }; $('nameNo').onclick = () => { $('doorAsk').hidden = true; $('trace').scrollIntoView({ block: 'center' }); }; $('back').onclick = () => { S.chosen = null; showRooms(); };
-for (const k of Object.keys(TOOLS)) $(k).onclick = () => { S.chosen = null; drawRooms(); pickTool(S.tool === k ? '' : k); };
-$('undo').onclick = () => { S.flat = JSON.parse(S.past.pop()); S.chosen = null; $('sqm').value = S.flat.sqm; $('undo').hidden = !S.past.length; drawRooms(); needs(); };
-$('kind').onchange = (e) => change(() => setKind(S.flat, S.chosen, e.target.value));
+$('repick').onclick = showPage; $('build').onclick = () => {
+  if (!STEP) return showDesign(); S.chosen = S.picked = null; if (S.tool) pickTool(''); drawRooms(); const lack = needs(true), open = !lack && !!openDoubt(), ask = !lack && !open && !S.doorSure, n = (c, w) => `${c} ${w}${c === 1 ? '' : 's'}`; $('doorAsk').hidden = !ask;
+  $('doorAskText').textContent = `We marked your main door, ${n(S.flat.openings.filter((o) => !isMain(o)).length, 'other door')} or openings and ${n(S.flat.windows.length, 'window')}. We can miss one. Compare with your plan: is every room name right, and is every door and window marked?`;
+  if (lack || open || ask) $(lack ? 'need' : open ? 'unsure' : 'doorAsk').scrollIntoView({ block: 'center' }); else showDesign();
+};
+$('doorYes').onclick = () => { S.doorSure = true; $('doorAsk').hidden = true; showDesign(); }; for (const [b, tool] of [['doorNo', 'door'], ['wayNo', 'way'], ['windowNo', 'window']]) $(b).onclick = () => { $('doorAsk').hidden = true; pickTool(tool); drawRooms(); $('trace').scrollIntoView({ block: 'center' }); }; $('nameNo').onclick = () => { $('doorAsk').hidden = true; $('trace').scrollIntoView({ block: 'center' }); }; $('back').onclick = () => { S.chosen = null; showRooms(); };
+for (const k of Object.keys(TOOLS)) $(k).onclick = () => { S.chosen = S.picked = null; $('doorAsk').hidden = true; pickTool(S.tool === k ? '' : k); drawRooms(); };
+$('unsureYes').onclick = () => answer((d) => change(() => settle(S.flat, d)));
+$('unsureNo').onclick = () => answer((d) => { if (d.list) dropGap(d.list, d.at); else if (d.what === 'dark') { pickTool('window'); drawRooms(); } else { const r = S.flat.rooms.find((q) => q.id === d.room); change(() => settle(S.flat, { what: 'room', room: r.id })); S.chosen = r.id; drawRooms(); $('kind').focus({ preventScroll: true }); } });
+$('unsureMove').onclick = () => answer((d) => moveGap(d.list, d.at));
+$('gapMove').onclick = () => moveGap(S.picked.list, S.picked.at); $('gapDrop').onclick = () => dropGap(S.picked.list, S.picked.at); $('gapDone').onclick = () => { const g = S.picked; S.picked = null; if (S.flat[g.list][g.at].unsure) change(() => { delete S.flat[g.list][g.at].unsure; }); else drawRooms(); };
+$('gapWide').onclick = () => { const g = S.picked; change(() => { const o = S.flat.openings[g.at]; setWide(S.flat, o, !o.wide); delete o.unsure; }); };
+$('undo').onclick = () => { S.flat = JSON.parse(S.past.pop()); S.chosen = null; $('sqm').value = S.flat.sqm; S.picked = null; $('undo').hidden = !S.past.length; drawRooms(); needs(); keep(); };
+$('kind').onchange = (e) => change(() => { setKind(S.flat, S.chosen, e.target.value); settle(S.flat, { what: 'room', room: S.chosen }); });
 $('drop1').onclick = () => change(() => { removeRoom(S.flat, S.chosen); S.chosen = null; });
-$('join').onclick = () => { const n = neighbours(S.flat, S.chosen).sort((a, b) => b.area - a.area)[0]; change(() => { joinRooms(S.flat, S.chosen, n.id); S.chosen = n.id; }); };
+$('join').onclick = () => { const n = neighbours(S.flat, S.chosen), into = S.chosen; if (n.length === 1) { change(() => joinRooms(S.flat, n[0].id, into)); return; } S.chosen = null; S.joining = into; pickTool('join'); drawRooms(); };
 $('sqm').onchange = (e) => { const v = Math.min(250, Math.max(25, Math.round(+e.target.value) || S.flat.sqm)); change(() => resize(S.flat, v)); showRooms(); };
 $('save').onclick = save; $('send').onclick = send; for (const b of document.querySelectorAll('[data-restart]')) b.onclick = () => { S.file = null; $('drop').querySelector('.dz-title').textContent = 'Add your floor plan'; stage('start'); };
 $('view').addEventListener('pointerdown', () => { S.touched = true; tip(); });
@@ -208,5 +248,7 @@ const link = (k) => (location.hash.match(new RegExp('(?:^#|&)' + k + '=([a-z0-9-
 const choose4 = () => { if (LOOKS[wish]) S.look = wish; if (nth >= 1 && nth <= 4) S.theme = nth; };
 if (LOOKS[past.style]) { S.look = past.style; if (past.theme >= 0 && past.theme <= 3) S.theme = past.theme + 1; } choose4();
 let kept = null; try { kept = JSON.parse(sessionStorage.getItem(KEEP)); } catch (e) { /* start fresh */ }
-if (kept && kept.flat && LOOKS[kept.look] && !(past.planSaved && past.planName !== kept.plan)) { Object.assign(S, kept); choose4(); showDesign(); }
-else if (past.planSaved) FLOW.loadPlan().then((file) => { if (!file || S.file) return; S.file = file; S.plan = file.name; const z = $('drop'); z.querySelector('.dz-title').textContent = file.name; z.querySelector('.dz-note').textContent = 'Your floor plan is ready. Choose your flat size to start.'; if (size()) take(file); });
+if (kept && kept.flat && LOOKS[kept.look] && !(past.planSaved && past.planName !== kept.plan)) {
+  Object.assign(S, kept); choose4(); if (past.planSaved) FLOW.loadPlan().then((file) => { if (file && !S.file && file.name === S.plan) S.file = file; });
+  const shown = () => (kept.stage === 'rooms' ? showRooms() : showDesign()), pic = new Image(); pic.onload = () => { S.picture = scaled(pic, Math.max(pic.width, pic.height)); S.ink = scaled(pic, 1000); shown(); }; pic.onerror = shown; if (S.shot) pic.src = S.shot; else shown();
+} else if (past.planSaved) FLOW.loadPlan().then((file) => { if (!file || S.file) return; S.file = file; S.plan = file.name; const z = $('drop'); z.querySelector('.dz-title').textContent = file.name; z.querySelector('.dz-note').textContent = 'Your floor plan is ready. Choose your flat size to start.'; if (size()) take(file); });

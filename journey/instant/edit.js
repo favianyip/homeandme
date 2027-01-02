@@ -72,14 +72,21 @@ export function addDoor(flat, x, y, width = 850) {
     const dir = q[2] - q[0] > q[3] - q[1] ? 'x' : 'y', [from, to, lo, hi] = dir === 'x' ? [q[0], q[2], q[1], q[3]] : [q[1], q[3], q[0], q[2]], [across, along] = dir === 'x' ? [y, x] : [x, y], half = Math.min(width, to - from - 60) / 2, mid = Math.min(to - half - 30, Math.max(from + half + 30, along)), far = Math.hypot(across - (lo + hi) / 2, along - mid);
     if (far < 900 && (!best || far < best.far)) best = { far, a: a.id, b: b.id, dir, at: Math.round((lo + hi) / 2), from: Math.round(mid - half), to: Math.round(mid + half) };
   }
-  if (!best) return false; const { far, ...door } = best, meets = (o) => o.dir === door.dir && Math.abs(o.at - door.at) < 300 && Math.min(o.to, door.to) > Math.max(o.from, door.from);
-  flat.openings = flat.openings.filter((o) => !([o.a, o.b].includes(door.a) && [o.a, o.b].includes(door.b) && (o.unsure || meets(o)))); flat.openings.push(door); return true;
+  if (!best) return null; const { far, ...door } = best, meets = (o) => o.dir === door.dir && Math.abs(o.at - door.at) < 300 && Math.min(o.to, door.to) > Math.max(o.from, door.from);
+  flat.openings = flat.openings.filter((o) => !([o.a, o.b].includes(door.a) && [o.a, o.b].includes(door.b) && (o.unsure || meets(o)))); flat.openings.push(door); return door;
+}
+
+/** Make an opening between two rooms as wide as the wall it is in, with no door, or a door again. */
+export function setWide(flat, o, wide) {
+  const [a, b] = [o.a, o.b].map((id) => flat.rooms.find((r) => r.id === id)), m = (o.from + o.to) / 2;
+  if (!wide) { const w = Math.min(425, (o.to - o.from) / 2); Object.assign(o, { from: Math.round(m - w), to: Math.round(m + w), wide: false }); delete o.side; return; }
+  const q = between(a, b).map((k) => (o.dir === 'x' ? [k[0], k[2], k[1], k[3]] : [k[1], k[3], k[0], k[2]])).find((k) => m > k[0] && m < k[1] && o.at > k[2] - 200 && o.at < k[3] + 200); if (q) Object.assign(o, { from: q[0], to: q[1] }); o.wide = true;
 }
 
 /** A window in the outer wall nearest to this spot. */
 export function addWindow(flat, x, y, width = 1200) {
-  const wall = outerWall(flat, x, y, width, 700); if (!wall) return false; const { room, dir, at, out, from, to } = wall;
-  flat.windows = flat.windows.filter((w) => w.room !== room.id || w.dir !== dir || Math.abs(w.at - at) > 300 || Math.min(w.to, to) < Math.max(w.from, from)); flat.windows.push({ room: room.id, dir, at, out, from, to }); return true;
+  const wall = outerWall(flat, x, y, width, 700); if (!wall) return null; const { room, dir, at, out, from, to } = wall;
+  flat.windows = flat.windows.filter((w) => w.room !== room.id || w.dir !== dir || Math.abs(w.at - at) > 300 || Math.min(w.to, to) < Math.max(w.from, from)); const made = { room: room.id, dir, at, out, from, to }; flat.windows.push(made); return made;
 }
 
 /** The stretch of outer wall nearest to this spot that is wide enough: { room, dir, at, out, from, to }, or null. */
